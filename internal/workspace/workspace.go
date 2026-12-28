@@ -37,6 +37,7 @@ type Item struct {
 	Path         string  `json:"path,omitempty"`
 	Stage        string  `json:"stage,omitempty"`
 	DueDate      *string `json:"due_date,omitempty"`
+	Reminder     *string `json:"reminder,omitempty"`
 	StartAt      string  `json:"start_at,omitempty"`
 	EndAt        string  `json:"end_at,omitempty"`
 	Archived     bool    `json:"archived"`
@@ -56,17 +57,17 @@ func (s *Service) Today(ctx context.Context) (Today, error) {
 	next := start.AddDate(0, 0, 1)
 	v := Today{Date: start.Format("2006-01-02"), Timezone: s.loc.String(), Today: []Item{}, Overdue: []Item{}, Events: []Item{}}
 	stageFilter, stageArgs := openTaskStages()
-	rows, e := s.db.QueryContext(ctx, `SELECT t.id,t.title,t.project_id,p.title,coalesce(a.title,''),t.stage,t.due_date FROM tasks t JOIN projects p ON p.id=t.project_id LEFT JOIN tasks a ON a.id=t.parent_id WHERE t.deleted_at IS NULL AND p.archived_at IS NULL AND `+stageFilter+` AND t.due_date<=? ORDER BY t.due_date,t.id`, append(stageArgs, v.Date)...)
+	rows, e := s.db.QueryContext(ctx, `SELECT t.id,t.title,t.project_id,p.title,coalesce(a.title,''),t.stage,t.due_date,t.reminder FROM tasks t JOIN projects p ON p.id=t.project_id LEFT JOIN tasks a ON a.id=t.parent_id WHERE t.deleted_at IS NULL AND p.archived_at IS NULL AND `+stageFilter+` AND substr(t.due_date,1,10)<=? ORDER BY t.due_date,t.id`, append(stageArgs, v.Date)...)
 	if e != nil {
 		return v, e
 	}
 	for rows.Next() {
 		it := Item{Type: "tasks"}
-		if e = rows.Scan(&it.ID, &it.Title, &it.ProjectID, &it.ProjectTitle, &it.ParentTitle, &it.Stage, &it.DueDate); e != nil {
+		if e = rows.Scan(&it.ID, &it.Title, &it.ProjectID, &it.ProjectTitle, &it.ParentTitle, &it.Stage, &it.DueDate, &it.Reminder); e != nil {
 			rows.Close()
 			return v, e
 		}
-		if *it.DueDate == v.Date {
+		if strings.HasPrefix(*it.DueDate, v.Date) {
 			v.Today = append(v.Today, it)
 		} else {
 			v.Overdue = append(v.Overdue, it)

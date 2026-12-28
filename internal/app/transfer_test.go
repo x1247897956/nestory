@@ -181,7 +181,7 @@ func TestWorkspaceTransferValidationAndRollback(t *testing.T) {
 		{"page cycle", true, func(files map[string][]byte) { selfParentTransfer(files, "pages") }},
 		{"checksum", false, func(files map[string][]byte) { files["workspace.json"] = append(files["workspace.json"], byte(' ')) }},
 		{"schema version", false, func(files map[string][]byte) {
-			files["manifest.json"] = bytes.Replace(files["manifest.json"], []byte(`"schema":10`), []byte(`"schema":999`), 1)
+			files["manifest.json"] = bytes.Replace(files["manifest.json"], []byte(`"schema":12`), []byte(`"schema":999`), 1)
 		}},
 		{"foreign key", true, func(files map[string][]byte) {
 			var data object

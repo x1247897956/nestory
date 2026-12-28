@@ -25,6 +25,7 @@ type Task struct {
 	Stage        string          `json:"stage"`
 	Priority     string          `json:"priority"`
 	DueDate      *string         `json:"due_date"`
+	Reminder     *string         `json:"reminder"`
 	Position     int64           `json:"position"`
 	CreatedAt    int64           `json:"created_at"`
 	UpdatedAt    int64           `json:"updated_at"`
@@ -37,6 +38,7 @@ type Input struct {
 	Stage        *string         `json:"stage"`
 	Priority     *string         `json:"priority"`
 	DueDate      *string         `json:"due_date"`
+	Reminder     *string         `json:"reminder"`
 	ParentID     *string         `json:"parent_id"`
 	Version      int64           `json:"version"`
 }
@@ -49,14 +51,14 @@ type Service struct{ db *sql.DB }
 
 func New(db *sql.DB) *Service { return &Service{db} }
 
-const columns = "id,project_id,parent_id,title,stage,priority,due_date,position,created_at,updated_at,version,body_document"
+const columns = "id,project_id,parent_id,title,stage,priority,due_date,reminder,position,created_at,updated_at,version,body_document"
 
 type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Task, error) {
 	var t Task
 	var raw []byte
-	err := row.Scan(&t.ID, &t.ProjectID, &t.ParentID, &t.Title, &t.Stage, &t.Priority, &t.DueDate, &t.Position, &t.CreatedAt, &t.UpdatedAt, &t.Version, &raw)
+	err := row.Scan(&t.ID, &t.ProjectID, &t.ParentID, &t.Title, &t.Stage, &t.Priority, &t.DueDate, &t.Reminder, &t.Position, &t.CreatedAt, &t.UpdatedAt, &t.Version, &raw)
 	t.BodyDocument = json.RawMessage(raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = apperr.NotFound
@@ -128,11 +130,26 @@ func apply(t *Task, in Input) error {
 	if in.DueDate != nil {
 		if *in.DueDate == "" {
 			t.DueDate = nil
+			t.Reminder = nil
 		} else {
 			if _, err := time.Parse("2006-01-02", *in.DueDate); err != nil {
-				return apperr.Invalid("截止日期必须为 YYYY-MM-DD")
+				if _, errTime := time.Parse("2006-01-02T15:04", *in.DueDate); errTime != nil {
+					return apperr.Invalid("截止日期必须为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM")
+				}
 			}
 			t.DueDate = in.DueDate
+		}
+	}
+	if in.Reminder != nil {
+		if *in.Reminder == "" || t.DueDate == nil {
+			t.Reminder = nil
+		} else {
+			switch *in.Reminder {
+			case "at_time", "5m", "15m", "30m", "1h", "1d":
+				t.Reminder = in.Reminder
+			default:
+				return apperr.Invalid("无效提醒时间")
+			}
 		}
 	}
 	return nil
@@ -187,7 +204,7 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, pid string, in Input) 
 	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(position),-1)+1 FROM tasks WHERE project_id=? AND parent_id IS ? AND deleted_at IS NULL", pid, t.ParentID).Scan(&t.Position); err != nil {
 		return t, err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO tasks("+columns+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", t.ID, t.ProjectID, t.ParentID, t.Title, t.Stage, t.Priority, t.DueDate, t.Position, t.CreatedAt, t.UpdatedAt, t.Version, t.BodyDocument)
+	_, err = tx.ExecContext(ctx, "INSERT INTO tasks("+columns+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", t.ID, t.ProjectID, t.ParentID, t.Title, t.Stage, t.Priority, t.DueDate, t.Reminder, t.Position, t.CreatedAt, t.UpdatedAt, t.Version, t.BodyDocument)
 	if err != nil {
 		return t, err
 	}
@@ -223,7 +240,7 @@ func (s *Service) Update(ctx context.Context, tid string, in Input) (Task, error
 		return t, err
 	}
 	t.UpdatedAt = clock.Now()
-	res, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,body_document=?,stage=?,priority=?,due_date=?,updated_at=?,version=version+1 WHERE id=? AND version=?", t.Title, t.BodyDocument, t.Stage, t.Priority, t.DueDate, t.UpdatedAt, t.ID, in.Version)
+	res, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,body_document=?,stage=?,priority=?,due_date=?,reminder=?,updated_at=?,version=version+1 WHERE id=? AND version=?", t.Title, t.BodyDocument, t.Stage, t.Priority, t.DueDate, t.Reminder, t.UpdatedAt, t.ID, in.Version)
 	if err != nil {
 		return t, err
 	}

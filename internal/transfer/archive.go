@@ -25,7 +25,7 @@ import (
 
 const MaxArchiveBytes int64 = 512 << 20
 const maxJSONBytes int64 = 64 << 20
-const schemaVersion = 10
+const schemaVersion = 12
 const maxArchiveEntries = 10002 // manifest, workspace data and up to 10,000 attachments
 
 // Only these server-owned identifiers enter SQL; never archive-supplied names.
@@ -274,6 +274,16 @@ func assetRow(columns []string, row []cell) (aid, key string, size int64, err er
 	return
 }
 
+func withoutColumn(columns []string, column string) []string {
+	out := make([]string, 0, len(columns))
+	for _, c := range columns {
+		if c != column {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func invalid() error {
 	return apperr.Invalid("备份文件无效或已损坏，请重新导出 Nestory 工作空间 ZIP")
 }
@@ -325,7 +335,7 @@ func (s *Service) Import(ctx context.Context, reader io.ReaderAt, size int64) (e
 		return err
 	}
 	var m manifest
-	if json.Unmarshal(raw, &m) != nil || m.Format != "nestory-workspace" || m.Version != 1 || m.Schema != schemaVersion || len(m.Files) != len(entries)-1 {
+	if json.Unmarshal(raw, &m) != nil || m.Format != "nestory-workspace" || m.Version != 1 || m.Schema < 10 || m.Schema > schemaVersion || len(m.Files) != len(entries)-1 {
 		return invalid()
 	}
 	stage, err := os.MkdirTemp("", "nestory-import-")
@@ -412,7 +422,14 @@ func (s *Service) Import(ctx context.Context, reader io.ReaderAt, size int64) (e
 		if e != nil {
 			return e
 		}
-		if !slices.Equal(t.Columns, empty.Columns) {
+		expected := empty.Columns
+		if m.Schema < 12 && name == "events" {
+			expected = withoutColumn(expected, "reminder")
+		}
+		if m.Schema < 11 && name == "tasks" {
+			expected = withoutColumn(expected, "reminder")
+		}
+		if !slices.Equal(t.Columns, expected) {
 			return invalid()
 		}
 		// Identifiers are fixed by the live schema comparison above; values are bound.

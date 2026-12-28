@@ -28,3 +28,9 @@ var CustomProperties string
 
 //go:embed 010_search_index.sql
 var SearchIndex string
+
+//go:embed 011_task_reminder.sql
+var TaskReminder string
+
+//go:embed 012_notifications.sql
+var Notifications string

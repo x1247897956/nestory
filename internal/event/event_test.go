@@ -57,3 +57,37 @@ func TestIntervals(t *testing.T) {
 		t.Fatal("database interval constraint missing")
 	}
 }
+
+func TestEventReminderDefaultAndUpdate(t *testing.T) {
+	ctx := context.Background()
+	db, e := database.Open(ctx, filepath.Join(t.TempDir(), "db"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	svc := New(db)
+	title, start, end := "会议", "2026-10-24T09:00:00+08:00", "2026-10-24T10:00:00+08:00"
+	p, _ := project.New(db).Create(ctx, project.Input{Title: &title})
+	v, e := svc.Create(ctx, p.ID, Input{Title: &title, StartAt: &start, EndAt: &end})
+	if e != nil || v.Reminder != "none" {
+		t.Fatalf("default reminder = %q err %v", v.Reminder, e)
+	}
+	rem := "1h"
+	v, e = svc.Update(ctx, v.ID, Input{Version: v.Version, Reminder: &rem})
+	if e != nil || v.Reminder != "1h" {
+		t.Fatalf("updated reminder = %q err %v", v.Reminder, e)
+	}
+	newTitle := "改标题"
+	v, e = svc.Update(ctx, v.ID, Input{Version: v.Version, Title: &newTitle})
+	if e != nil || v.Reminder != "1h" {
+		t.Fatalf("omitted reminder changed to %q err %v", v.Reminder, e)
+	}
+	bad := "2h"
+	if _, e = svc.Update(ctx, v.ID, Input{Version: v.Version, Reminder: &bad}); e == nil {
+		t.Fatal("invalid reminder accepted")
+	}
+	got, e := svc.Get(ctx, v.ID)
+	if e != nil || got.Reminder != "1h" {
+		t.Fatalf("invalid update changed reminder: %q %v", got.Reminder, e)
+	}
+}

@@ -25,13 +25,13 @@ func (s *Service) Dashboard(ctx context.Context, from, to string) (Dashboard, er
 		return v, apperr.Invalid("查询区间必须大于零且不超过366天")
 	}
 	stageFilter, stageArgs := openTaskStages()
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.title,t.project_id,p.title,coalesce(a.title,''),t.stage,t.due_date FROM tasks t JOIN projects p ON p.id=t.project_id LEFT JOIN tasks a ON a.id=t.parent_id WHERE t.deleted_at IS NULL AND p.archived_at IS NULL AND `+stageFilter+` ORDER BY t.due_date IS NULL,t.due_date,t.id`, stageArgs...)
+	rows, err := s.db.QueryContext(ctx, `SELECT t.id,t.title,t.project_id,p.title,coalesce(a.title,''),t.stage,t.due_date,t.reminder FROM tasks t JOIN projects p ON p.id=t.project_id LEFT JOIN tasks a ON a.id=t.parent_id WHERE t.deleted_at IS NULL AND p.archived_at IS NULL AND `+stageFilter+` ORDER BY t.due_date IS NULL,t.due_date,t.id`, stageArgs...)
 	if err != nil {
 		return v, err
 	}
 	for rows.Next() {
 		it := Item{Type: "tasks"}
-		if err = rows.Scan(&it.ID, &it.Title, &it.ProjectID, &it.ProjectTitle, &it.ParentTitle, &it.Stage, &it.DueDate); err != nil {
+		if err = rows.Scan(&it.ID, &it.Title, &it.ProjectID, &it.ProjectTitle, &it.ParentTitle, &it.Stage, &it.DueDate, &it.Reminder); err != nil {
 			rows.Close()
 			return v, err
 		}

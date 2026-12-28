@@ -6,6 +6,7 @@ package object
 import (
 	"encoding/json"
 	"noteapp/internal/apperr"
+	"noteapp/internal/eventmeta"
 	"noteapp/internal/taskmeta"
 )
 
@@ -66,7 +67,7 @@ func Describe(typ Type) (Definition, error) {
 		d.Properties = []PropertyDefinition{{Key: "parent_id", Label: "父笔记", Kind: "note", Mutation: "move"}, {Key: "position", Label: "顺序", Kind: "number", Default: 0, Mutation: "move"}}
 	case Event:
 		d.Name = "日程"
-		d.Properties = []PropertyDefinition{{Key: "start_at", Label: "开始时间", Kind: "datetime", Mutation: "update"}, {Key: "end_at", Label: "结束时间", Kind: "datetime", Mutation: "update"}}
+		d.Properties = []PropertyDefinition{{Key: "start_at", Label: "开始时间", Kind: "datetime", Mutation: "update"}, {Key: "end_at", Label: "结束时间", Kind: "datetime", Mutation: "update"}, {Key: "reminder", Label: "提醒", Kind: "select", Default: eventmeta.DefaultReminder, Mutation: "update", Options: eventmeta.Reminders()}}
 	default:
 		return d, apperr.Invalid("无效对象类型")
 	}

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"noteapp/internal/notify"
 	"noteapp/internal/platform/buildinfo"
 	"noteapp/internal/platform/config"
 	"noteapp/internal/platform/httpx"
@@ -12,7 +13,7 @@ import (
 	"noteapp/internal/transfer"
 )
 
-func registerStatus(mux *http.ServeMux, db *sql.DB, c config.Config) {
+func registerStatus(mux *http.ServeMux, db *sql.DB, c config.Config, store *notify.SettingsStore) {
 	mux.HandleFunc("GET /api/v1/healthz", func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("GET /api/v1/readyz", func(w http.ResponseWriter, r *http.Request) {
 		if err := db.PingContext(r.Context()); err != nil {
@@ -22,7 +23,16 @@ func registerStatus(mux *http.ServeMux, db *sql.DB, c config.Config) {
 		httpx.JSON(w, 200, map[string]string{"status": "ready"})
 	})
 	mux.HandleFunc("GET /api/v1/config", func(w http.ResponseWriter, r *http.Request) {
-		httpx.JSON(w, 200, map[string]any{"timezone": c.Timezone, "stages": taskmeta.Stages(), "priorities": taskmeta.Priorities(), "version": buildinfo.Version, "transfer_limit": transfer.MaxArchiveBytes})
+		recipients := []string{}
+		enabled := false
+		if eff, err := store.Effective(r.Context()); err == nil && eff.Active() {
+			enabled = true
+			for _, to := range eff.SMTP.To {
+				recipients = append(recipients, notify.MaskAddress(to))
+			}
+		}
+		httpx.JSON(w, 200, map[string]any{"timezone": c.Timezone, "stages": taskmeta.Stages(), "priorities": taskmeta.Priorities(), "version": buildinfo.Version, "transfer_limit": transfer.MaxArchiveBytes,
+			"notifications": map[string]any{"enabled": enabled, "recipients": recipients}})
 	})
 }
 

@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	"noteapp/internal/asset"
 	"noteapp/internal/customproperty"
 	"noteapp/internal/event"
+	"noteapp/internal/notify"
 	"noteapp/internal/object"
 	"noteapp/internal/objectquery"
 	"noteapp/internal/page"
@@ -23,6 +25,22 @@ import (
 // New assembles the modular monolith with explicit constructors. HTTP handlers
 // translate requests; each business service continues to own its transactions.
 func New(db *sql.DB, c config.Config) http.Handler {
+	return newWithFactory(db, c, nil, time.Now)
+}
+
+func newWithSender(db *sql.DB, c config.Config, sender notify.Sender) http.Handler {
+	return newWithDeps(db, c, sender, time.Now)
+}
+
+func newWithDeps(db *sql.DB, c config.Config, sender notify.Sender, now func() time.Time) http.Handler {
+	var factory notify.SenderFactory
+	if sender != nil {
+		factory = func(config.SMTP) notify.Sender { return sender }
+	}
+	return newWithFactory(db, c, factory, now)
+}
+
+func newWithFactory(db *sql.DB, c config.Config, factory notify.SenderFactory, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	p := project.New(db)
 	t := task.New(db)
@@ -31,9 +49,11 @@ func New(db *sql.DB, c config.Config) http.Handler {
 	relations := relation.New(db)
 	properties := customproperty.New(db)
 	assets := asset.New(db, c.DataDir, c.UploadLimit)
+	settingsStore := notify.NewSettingsStore(db, c.SMTP, now)
 	mux.HandleFunc("POST /api/v1/projects/{id}/assets", assets.UploadHTTP)
 	mux.HandleFunc("GET /api/v1/assets/{id}", assets.Download)
-	registerStatus(mux, db, c)
+	registerStatus(mux, db, c, settingsStore)
+	registerNotifications(mux, c, settingsStore, factory, now)
 	registerTransfer(mux, db, c)
 	registerProjects(mux, p)
 	registerTasks(mux, t)

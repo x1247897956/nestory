@@ -7,6 +7,7 @@ import (
 	"errors"
 	"noteapp/internal/apperr"
 	"noteapp/internal/document"
+	"noteapp/internal/eventmeta"
 	"noteapp/internal/idempotency"
 	"noteapp/internal/platform/clock"
 	"noteapp/internal/platform/id"
@@ -22,6 +23,7 @@ type Event struct {
 	BodyDocument json.RawMessage `json:"body_document,omitempty"`
 	StartAt      string          `json:"start_at"`
 	EndAt        string          `json:"end_at"`
+	Reminder     string          `json:"reminder"`
 	CreatedAt    int64           `json:"created_at"`
 	UpdatedAt    int64           `json:"updated_at"`
 	Version      int64           `json:"version"`
@@ -32,13 +34,14 @@ type Input struct {
 	BodyDocument json.RawMessage `json:"body_document"`
 	StartAt      *string         `json:"start_at"`
 	EndAt        *string         `json:"end_at"`
+	Reminder     *string         `json:"reminder"`
 	Version      int64           `json:"version"`
 }
 type Service struct{ db *sql.DB }
 
 func New(db *sql.DB) *Service { return &Service{db} }
 
-const columns = "id,project_id,title,start_at,end_at,created_at,updated_at,version,body_document"
+const columns = "id,project_id,title,start_at,end_at,created_at,updated_at,version,body_document,reminder"
 
 type scanner interface{ Scan(...any) error }
 
@@ -46,7 +49,7 @@ func scan(r scanner) (Event, error) {
 	var v Event
 	var raw []byte
 	var a, b int64
-	e := r.Scan(&v.ID, &v.ProjectID, &v.Title, &a, &b, &v.CreatedAt, &v.UpdatedAt, &v.Version, &raw)
+	e := r.Scan(&v.ID, &v.ProjectID, &v.Title, &a, &b, &v.CreatedAt, &v.UpdatedAt, &v.Version, &raw, &v.Reminder)
 	v.BodyDocument = json.RawMessage(raw)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = apperr.NotFound
@@ -132,6 +135,12 @@ func apply(v *Event, in Input) (int64, int64, error) {
 	if in.EndAt != nil {
 		v.EndAt = *in.EndAt
 	}
+	if in.Reminder != nil {
+		if !eventmeta.ValidReminder(*in.Reminder) {
+			return 0, 0, apperr.Invalid("无效提醒选项")
+		}
+		v.Reminder = *in.Reminder
+	}
 	return interval(v.StartAt, v.EndAt)
 }
 func (s *Service) Create(ctx context.Context, pid string, in Input) (Event, error) {
@@ -143,7 +152,7 @@ func (s *Service) Create(ctx context.Context, pid string, in Input) (Event, erro
 	return idempotency.Create(ctx, s.db, key, "event"+":"+pid, in, func(tx *sql.Tx) (Event, error) { return s.create(ctx, tx, pid, in) })
 }
 func (s *Service) create(ctx context.Context, tx *sql.Tx, pid string, in Input) (Event, error) {
-	v := Event{ProjectID: pid, CreatedAt: clock.Now(), UpdatedAt: clock.Now(), Version: 1}
+	v := Event{ProjectID: pid, Reminder: eventmeta.DefaultReminder, CreatedAt: clock.Now(), UpdatedAt: clock.Now(), Version: 1}
 	a, b, e := apply(&v, in)
 	if e != nil {
 		return v, e
@@ -155,7 +164,7 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, pid string, in Input) 
 	if e = project.Writable(ctx, tx, pid); e != nil {
 		return v, e
 	}
-	_, e = tx.ExecContext(ctx, "INSERT INTO events("+columns+") VALUES(?,?,?,?,?,?,?,?,?)", v.ID, pid, v.Title, a, b, v.CreatedAt, v.UpdatedAt, v.Version, v.BodyDocument)
+	_, e = tx.ExecContext(ctx, "INSERT INTO events("+columns+") VALUES(?,?,?,?,?,?,?,?,?,?)", v.ID, pid, v.Title, a, b, v.CreatedAt, v.UpdatedAt, v.Version, v.BodyDocument, v.Reminder)
 	if e != nil {
 		return v, e
 	}
@@ -191,7 +200,7 @@ func (s *Service) Update(ctx context.Context, key string, in Input) (Event, erro
 		return v, e
 	}
 	v.UpdatedAt = clock.Now()
-	res, e := tx.ExecContext(ctx, "UPDATE events SET title=?,body_document=?,start_at=?,end_at=?,updated_at=?,version=version+1 WHERE id=? AND version=?", v.Title, v.BodyDocument, a, b, v.UpdatedAt, key, in.Version)
+	res, e := tx.ExecContext(ctx, "UPDATE events SET title=?,body_document=?,start_at=?,end_at=?,reminder=?,updated_at=?,version=version+1 WHERE id=? AND version=?", v.Title, v.BodyDocument, a, b, v.Reminder, v.UpdatedAt, key, in.Version)
 	if e != nil {
 		return v, e
 	}
