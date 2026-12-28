@@ -8,12 +8,14 @@ import { LazyBlockEditor } from "../../components/editor/LazyBlockEditor";
 import { useAutosave } from "../../components/editor/useAutosave";
 import type { Task, TaskProperties } from "../../app/api";
 import { stages, priorities } from "../../app/api";
+import { DueDatePicker } from "./DueDatePicker";
 export type TaskDraft = {
   title: string;
   body_document: BodyDocument;
   stage: string;
   priority: string;
   due_date: string;
+  reminder: string;
 };
 const fromTask = (t: Task): TaskDraft => ({
   title: t.title,
@@ -21,6 +23,7 @@ const fromTask = (t: Task): TaskDraft => ({
   stage: t.stage,
   priority: t.priority,
   due_date: t.due_date ?? "",
+  reminder: t.reminder ?? "",
 });
 export function TaskEditor({
   task,
@@ -115,15 +118,16 @@ export function TaskEditor({
               ))}
             </select>
           </label>
-          <label className="task-property" data-property="due_date">
-            <input
-              aria-label={tr("截止日期")}
-              type="date"
+          <div className="task-property" data-property="due_date">
+            <DueDatePicker
               value={draft.due_date}
-              onChange={(e) => change("due_date", e.target.value)}
+              reminder={draft.reminder}
               disabled={locked}
+              onChange={(nextDueDate, nextReminder) =>
+                setDraft((d) => ({ ...d, due_date: nextDueDate, reminder: nextReminder }))
+              }
             />
-          </label>
+          </div>
           <label
             className="task-property parent-property"
             data-property="parent_id"

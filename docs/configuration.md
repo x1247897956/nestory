@@ -54,3 +54,32 @@ APP_UPLOAD_LIMIT=20971520
 `APP_PORT` 只映射前端入口；Go API 在 Compose 内部网络中运行。`APP_IMAGE` 是后端镜像，`APP_FRONTEND_IMAGE` 是前端镜像；两者可分别指定标签或固定镜像 ID。前端 `BACKEND_UPSTREAM` 默认为 `noteapp:8080`，Compose 已设置此地址。前后端都会使用 `APP_ALLOWED_HOSTS`，修改后统一更新两个服务。
 
 开发通过 Vite 的 `/api` 代理使用同一浏览器来源。当前 Compose 配置使用 HTTP；在外层增加 HTTPS 终止代理时，须显式配置后端允许的外部来源（现有 `APP_DEV_ORIGIN` 精确来源覆盖可用于单个可信 HTTPS 来源），同时保留 Host。不能仅传入 X-Forwarded-Proto 或放开 CORS 来绕过来源检查。
+
+## 邮件通知
+
+可选。配置 SMTP 后，后端会按 `APP_TIMEZONE` 发送任务到期汇总和日程提醒邮件；不配置时其他功能与之前完全一致。
+
+```dotenv
+APP_SMTP_HOST=smtp.qq.com
+APP_SMTP_PORT=465
+APP_SMTP_USERNAME=me@qq.com
+APP_SMTP_PASSWORD=授权码
+APP_SMTP_FROM=Nestory <me@qq.com>
+APP_SMTP_SECURITY=auto
+APP_NOTIFY_TO=me@qq.com
+APP_PUBLIC_URL=http://127.0.0.1:8080
+```
+
+- `APP_SMTP_HOST`、`APP_SMTP_FROM`、`APP_NOTIFY_TO` 为必填项；只填写其中一部分时应用启动失败并提示缺少的变量。`APP_NOTIFY_TO` 可用逗号分隔多个地址。
+- `APP_SMTP_PORT` 默认 `465`。`APP_SMTP_SECURITY` 可选 `auto`（默认：465 使用隐式 TLS，其他端口在服务器支持时 STARTTLS）、`tls`（隐式 TLS）或 `starttls`。
+- `APP_SMTP_USERNAME` 与 `APP_SMTP_PASSWORD` 同时设置时使用 SMTP AUTH；QQ、163、Gmail 等邮箱应使用授权码或应用专用密码，不要填写登录密码。
+- `APP_PUBLIC_URL` 可选。配置后邮件内会附上打开对应项目或日程的链接。
+- 密码只从部署 `.env` 读取，不会出现在日志、`/api/v1/config` 响应或工作空间导出中。
+
+提醒规则：
+
+- 任务：在截止日期当天 9:00（`APP_TIMEZONE`）把所有未完成任务汇总成一封邮件；截止日期支持 `YYYY-MM-DD` 与 `YYYY-MM-DDTHH:MM`，按日期部分判断到期日。已完成、已取消、回收站和归档项目中的任务不会提醒。
+- 日程：每条日程可单独选择不提醒（默认）、开始时、15 分钟前、30 分钟前、1 小时前、6 小时前、1 天前或 3 天前；升级前已有日程默认为不提醒。
+- 补发窗口：服务短暂停机后，任务只补发当天 9:00 之后的提醒；日程在开始前仍会补发，开始时提醒最多补发到开始后 15 分钟。超出窗口不再发送。
+- 失败重试：发送失败后按 1、5、15、60、60 分钟退避，最多尝试 6 次；用尽或超出窗口后不再自动重试，同一提醒不会重复发送。
+- 修改 `.env` 后运行 `docker compose up -d --no-build`。可在设置页「邮件通知」查看是否已开启，并使用「发送测试邮件」确认配置（两次测试至少间隔 30 秒，只发送给 `APP_NOTIFY_TO`）。

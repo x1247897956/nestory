@@ -8,6 +8,7 @@ import { applySettings, startupPath, SettingsEffects } from './features/settings
 import './features/settings/appearance.css';
 import './features/settings/theme-colors.css';
 import './components/controls/dropdowns.css';
+import './app/theme-modern.css';
 applySettings();
 const initialPath = startupPath(window.location.pathname);
 if (window.location.pathname === '/' && !window.location.search && !window.location.hash && initialPath !== '/') window.history.replaceState(null,'',initialPath);

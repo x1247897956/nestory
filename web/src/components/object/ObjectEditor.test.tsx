@@ -22,7 +22,7 @@ vi.mock('../editor/LazyBlockEditor',()=>({LazyBlockEditor:()=> <textarea aria-la
 const base={id:'e',project_id:'p',title:'Title',body_document:{version:1 as const,blocks:[]},version:1,created_at:0,updated_at:0};
 it.each(['task','page','event'] as const)('%s uses the same structure and keeps archived fields disabled',kind=>{
  const props={archived:true,onSave:async()=>{},onReload:async()=>{}};
- const {container,unmount}=renderObjectEditor(kind==='task'? <TaskEditor {...props} task={{...base,stage:'todo',priority:'none',due_date:null,parent_id:null,position:0}}/> : kind==='page'? <PageEditor {...props} page={{...base,parent_id:null,position:0}} focusTitle={false}/> : <EventEditor {...props} event={{...base,start_at:'2026-10-24T01:00:00Z',end_at:'2026-10-24T02:00:00Z'}} zone="Asia/Shanghai"/>);
+ const {container,unmount}=renderObjectEditor(kind==='task'? <TaskEditor {...props} task={{...base,stage:'todo',priority:'none',due_date:null,parent_id:null,position:0}}/> : kind==='page'? <PageEditor {...props} page={{...base,parent_id:null,position:0}} focusTitle={false}/> : <EventEditor {...props} event={{...base,start_at:'2026-10-24T01:00:00Z',end_at:'2026-10-24T02:00:00Z',reminder:'none'}} zone="Asia/Shanghai"/>);
  const editor=container.querySelector('.editor')!;
  expect(Array.from(editor.children).map(node=>node.tagName)).toEqual(['HEADER','DIV','FOOTER']);
  expect(editor.querySelector('header > .object-title-row + [data-testid="properties"]')).not.toBeNull();

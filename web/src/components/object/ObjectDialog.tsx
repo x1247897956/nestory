@@ -8,7 +8,10 @@ export const useObjectPortal = () => useContext(ObjectPortalContext);
 // Navigation origin is scoped to this project and survives history/reload.
 export function useOverviewBackground(projectId?:string) {
   const location=useLocation();
-  return !!projectId && location.state?.overviewProject===projectId && /^\/projects\/[^/]+\/(tasks|pages|events)\/[^/]+$/.test(location.pathname);
+  return !!projectId && location.state?.overviewProject===projectId && (
+    /^\/projects\/[^/]+\/(tasks|pages|events)\/[^/]+$/.test(location.pathname) ||
+    (location.search.includes("create=1") && /^\/projects\/[^/]+\/(pages|events)$/.test(location.pathname))
+  );
 }
 const labels = { tasks: "任务", pages: "笔记", events: "日程" };
 const detailLabels = { tasks: "任务详情", pages: "笔记详情", events: "日程详情" };

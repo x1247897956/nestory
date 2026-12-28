@@ -3,9 +3,9 @@ import {afterEach, beforeEach, expect, it} from 'vitest';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {SettingsPage} from './Settings';
 import {defaultSettings, readSettings, resetPreferences} from './preferences';
-function show() {
+function show(notifications?: {enabled:boolean;recipients:string[]}) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
- client.setQueryData(['config'],{timezone:'UTC',version:'test'});
+ client.setQueryData(['config'],{timezone:'UTC',version:'test',...(notifications?{notifications}:{})});
  render(<QueryClientProvider client={client}><SettingsPage/></QueryClientProvider>);
 }
 function preferencesFile(settings:Record<string,unknown>) {
@@ -20,17 +20,21 @@ it('switches labels immediately, persists language, and opens matching English g
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
  expect(readSettings().language).toBe('en');
  expect(document.documentElement.lang).toBe('en');
- expect(screen.getByRole('heading',{name:'Settings'})).toBeVisible();
+ expect(screen.getByRole('heading',{level:1,name:'General'})).toBeVisible();
  expect(screen.getByLabelText('Language')).toHaveValue('en');
  expect(screen.getByRole('option',{name:'简体中文'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'About'}));
  expect(screen.getByRole('link',{name:/User guide/})).toHaveAttribute('href',expect.stringContaining('/README.md'));
+ fireEvent.click(screen.getByRole('button',{name:'Data and maintenance'}));
  expect(screen.getByRole('link',{name:/Data migration guide/})).toHaveAttribute('href',expect.stringContaining('/docs/operations.en.md'));
+ fireEvent.click(screen.getByRole('button',{name:'General'}));
  fireEvent.change(screen.getByLabelText('Language'),{target:{value:'zh-CN'}});
- expect(screen.getByRole('heading',{name:'设置'})).toBeVisible();
+ expect(screen.getByRole('heading',{level:1,name:'通用'})).toBeVisible();
 });
 it('accepts legacy settings without language but rejects provided invalid language and other missing fields',async()=>{
  show();
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
+ fireEvent.click(screen.getByRole('button',{name:'Data and maintenance'}));
  const {language:_language,...legacy}=defaultSettings;
  fireEvent.change(screen.getByLabelText('Personal settings file'),{target:{files:[preferencesFile({...legacy,theme:'dark'})]}});
  await waitFor(()=>expect(readSettings().theme).toBe('dark'));
@@ -46,6 +50,7 @@ it('accepts legacy settings without language but rejects provided invalid langua
 it('renders invalid and oversized preference import errors in English',async()=>{
  show();
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
+ fireEvent.click(screen.getByRole('button',{name:'Data and maintenance'}));
  fireEvent.change(screen.getByLabelText('Personal settings file'),{target:{files:[preferencesFile({...defaultSettings,language:'fr'})]}});
  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('The settings file has invalid or missing options. Export it again.'));
  expect(readSettings().language).toBe('en');
@@ -53,4 +58,24 @@ it('renders invalid and oversized preference import errors in English',async()=>
  fireEvent.change(screen.getByLabelText('Personal settings file'),{target:{files:[oversized]}});
  await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('This settings file is too large. Choose a settings JSON exported by Nestory.'));
  expect(readSettings().language).toBe('en');
+});
+
+it('renders email notification settings in English', () => {
+ show();
+ fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
+ fireEvent.click(screen.getByRole('button',{name:'Email notifications'}));
+ expect(screen.getByRole('heading',{level:1,name:'Email notifications'})).toBeVisible();
+ expect(screen.getByText('Not configured')).toBeVisible();
+ expect(screen.getByRole('link',{name:/Configuration guide/})).toHaveAttribute('href',expect.stringContaining('/docs/configuration.md#'));
+ expect(screen.getByRole('button',{name:'Send test email'})).toBeDisabled();
+});
+
+it('renders enabled email notification rules in English', () => {
+ show({enabled:true,recipients:['m***@qq.com']});
+ fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
+ fireEvent.click(screen.getByRole('button',{name:'Email notifications'}));
+ expect(screen.getByText('Enabled')).toBeVisible();
+ expect(screen.getByText('m***@qq.com')).toBeVisible();
+ expect(screen.getByText('Tasks due today are summarized at 9:00 on their due date; events follow each event’s reminder setting.')).toBeVisible();
+ expect(screen.getByRole('button',{name:'Send test email'})).toBeEnabled();
 });

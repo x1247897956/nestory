@@ -29,6 +29,8 @@ import { ProjectForm } from "../features/project/ProjectForm";
 import { ProjectOverview } from "../features/project/ProjectOverview";
 import { TaskSummary } from "../features/task/TaskSummary";
 import { TaskEditor, type TaskDraft } from "../features/task/TaskEditor";
+import { formatDueDisplay } from "../features/task/DueDatePicker";
+import { TaskReminders } from "../features/task/TaskReminders";
 import "./styles.css";
 import "./workspace.css";
 import "../components/object/property-layout.css";
@@ -46,6 +48,7 @@ export function App() {
   const [taskView,setTaskView]=useProjectTaskView(projectId);
   const qc = useQueryClient();
   const [archived, setArchived] = useState(false);
+  const [topbarSearch, setTopbarSearch] = useState("");
   const activeProjectHeading = useRef<HTMLDivElement>(null);
   const projectOptions = useRef<HTMLDetailsElement>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -72,7 +75,7 @@ export function App() {
   }, [createOpen]);
   const closeCreate = () => {
     if (creating) return;
-    if ((newTitle.trim() || newParent || newStage!==initialNewStage.current) && !confirm(tr("放弃未保存的新任务吗？"))) return;
+    if ((newTitle.trim() || newStage!==initialNewStage.current) && !confirm(tr("放弃未保存的新任务吗？"))) return;
     try { for (const input of createAttempts.current) abandonCreateIntent("/projects/" + projectId + "/tasks", input); }
     catch(e) { setError((e as Error).message); return; }
     createAttempts.current = [];
@@ -169,6 +172,8 @@ export function App() {
   const p = current.data;
   const navigationProjects = [...(projects.data ?? [])];
   if (p && !navigationProjects.some(project => project.id === p.id)) navigationProjects.push(p);
+  const pinnedProjects = archived ? [] : navigationProjects.filter(project => project.pinned);
+  const regularProjects = archived ? navigationProjects : navigationProjects.filter(project => !project.pinned);
   const all = tasks.data ?? [];
   const readOnly = !!p?.archived_at;
   const filterState = useTaskFilters(projectId, all, path.includes("/tasks"));
@@ -189,6 +194,7 @@ export function App() {
       qc.invalidateQueries({ queryKey: ["tasks", projectId] }),
       qc.invalidateQueries({ queryKey: ["relation-options", projectId] }),
       qc.invalidateQueries({ queryKey: ["relations"] }),
+      qc.invalidateQueries({ queryKey: ["task-reminders"] }),
     ]);
   };
   const openTask = (t: Task) => {
@@ -279,7 +285,7 @@ export function App() {
       <button className="task-title" onClick={() => openTask(t)}>
         {t.title}
       </button>
-      {t.due_date && <time>{t.due_date}</time>}
+      {t.due_date && <time dateTime={t.due_date}>{formatDueDisplay(t.due_date)}</time>}
       {t.priority !== "none" && (
         <span className={"priority " + t.priority}>
           {tr(priorities.find(([id]) => id === t.priority)?.[1] ?? "")}
@@ -312,6 +318,13 @@ export function App() {
           .map((c) => row(c, true))}
     </div>
   );
+  if (path === '/settings') {
+    const closeSettings = () => {
+      if (window.history.state && typeof window.history.state.idx === 'number' && window.history.state.idx > 0) nav(-1);
+      else nav('/');
+    };
+    return <SettingsPage onClose={closeSettings} />;
+  }
   return (
     <div className="shell">
       <aside className="sidebar" aria-hidden={taskId||pageId||eventId?true:undefined} inert={!!(taskId||pageId||eventId)}>
@@ -321,17 +334,30 @@ export function App() {
             Nestory
           </span>
         </Link>
-        <Link className="nav-item" to="/" aria-current={path === "/" ? "page" : undefined}>
+        <Link className="nav-item nav-item-with-icon" to="/" aria-current={path === "/" ? "page" : undefined}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           {tr("工作台")}
         </Link>
-        <Link className="nav-item" to="/search" aria-current={path === "/search" ? "page" : undefined}>
-          {tr("搜索")}
-        </Link>
-        <Link className="nav-item" to="/trash" aria-current={path === "/trash" ? "page" : undefined}>
-          {tr("回收站")}
-        </Link>
+        {!archived && pinnedProjects.length > 0 && (
+          <>
+            <div className="sidebar-heading sidebar-heading-pinned">
+              <span>{tr("已固定")} <span className="project-count">{pinnedProjects.length}</span></span>
+            </div>
+            <nav className="sidebar-pinned-nav" aria-label={tr("已固定项目列表")}>
+              {pinnedProjects.map(project => <div className="sidebar-project" key={project.id}>
+                <div className="sidebar-project-row" ref={project.id === projectId ? activeProjectHeading : undefined}>
+                  <Link className={"project-link project-link-pinned " + (project.id === projectId ? "active" : "")} to={"/projects/" + project.id}>
+                    <svg className="project-pin-icon" width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 3 6 0-1 5 3 3v2H5v-2l3-3ZM10 13v5"/></svg>
+                    <span>{project.title}</span>
+                  </Link>
+                  <ProjectMenu project={project} onRename={() => { setEditingProject(project); setProjectForm("edit"); }}/>
+                </div>
+              </div>)}
+            </nav>
+          </>
+        )}
         <div className="sidebar-heading">
-          <span>{archived ? tr("已归档") : tr("项目")} <span className="project-count">{projects.data?.length ?? 0}</span></span>
+          <span>{archived ? tr("已归档") : tr("项目")} <span className="project-count">{regularProjects.length}</span></span>
           <div className="project-heading-actions">
             <details ref={projectOptions} className="project-options">
               <summary aria-label={tr("项目选项")}>⋯</summary>
@@ -341,7 +367,7 @@ export function App() {
           </div>
         </div>
         <nav aria-label={tr("项目列表")}>
-          {navigationProjects.map(project => <div className="sidebar-project" key={project.id}>
+          {regularProjects.map(project => <div className="sidebar-project" key={project.id}>
             <div className="sidebar-project-row" ref={project.id === projectId ? activeProjectHeading : undefined}>
               <Link className={"project-link " + (project.id === projectId ? "active" : "")} to={"/projects/" + project.id}>
                 <span>{project.title}</span>
@@ -356,14 +382,16 @@ export function App() {
             <button onClick={() => projects.refetch()}>{tr("重试")}</button>
           </p>
         )}
-        <button className="new-project" onClick={() => setProjectForm("new")}>
-          {tr("＋ 新建项目")}
-        </button>
 
-        <Link className={'nav-item settings-entry' + (path === '/settings' ? ' active' : '')} to="/settings" aria-current={path === '/settings' ? 'page' : undefined}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9.5 3-.7 2.4-2.2 1.3-2.5-.6-2.5 4.3 1.8 1.8v2.5l-1.8 1.8 2.5 4.3 2.5-.6 2.2 1.3.7 2.4h5l.7-2.4 2.2-1.3 2.5.6 2.5-4.3-1.8-1.8v-2.5l1.8-1.8-2.5-4.3-2.5.6-2.2-1.3L14.5 3Z" transform="translate(1 -1) scale(.92)"/><circle cx="12" cy="12" r="3"/></svg>
-          {tr("设置")}
-        </Link>
+        <div className="sidebar-footer-bar">
+          <Link className={'nav-item settings-entry' + (path === '/settings' ? ' active' : '')} to="/settings" aria-current={path === '/settings' ? 'page' : undefined}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m9.5 3-.7 2.4-2.2 1.3-2.5-.6-2.5 4.3 1.8 1.8v2.5l-1.8 1.8 2.5 4.3 2.5-.6 2.2 1.3.7 2.4h5l.7-2.4 2.2-1.3 2.5.6 2.5-4.3-1.8-1.8v-2.5l1.8-1.8-2.5-4.3-2.5.6-2.2-1.3L14.5 3Z" transform="translate(1 -1) scale(.92)"/><circle cx="12" cy="12" r="3"/></svg>
+            {tr("设置")}
+          </Link>
+          <Link className={'sidebar-trash-icon' + (path === '/trash' ? ' active' : '')} to="/trash" aria-label={tr("回收站")} title={tr("回收站")} aria-current={path === '/trash' ? 'page' : undefined}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6"/></svg>
+          </Link>
+        </div>
       </aside>
       <main>
         <div aria-hidden={taskId||pageId||eventId?true:undefined} inert={!!(taskId||pageId||eventId)} className={"topbar" + (projectId && (overview || overviewBackground) ? " project-overview-topbar" : "")}>
@@ -377,7 +405,24 @@ export function App() {
           </nav>
           {projectId && (overview || overviewBackground) && p?.description && <p className="overview-description">{p.description}</p>}
           </div>
-
+          <form
+            className="topbar-search"
+            role="search"
+            onSubmit={event => {
+              event.preventDefault();
+              const trimmed = topbarSearch.trim();
+              nav(trimmed ? "/search?q=" + encodeURIComponent(trimmed) : "/search");
+            }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input
+              type="search"
+              value={topbarSearch}
+              onChange={event => setTopbarSearch(event.target.value)}
+              placeholder={tr("搜索")}
+              aria-label={tr("搜索")}
+            />
+          </form>
         </div>
         {!projectId ? (
           <>
@@ -552,7 +597,7 @@ export function App() {
       {createOpen && !readOnly && <dialog ref={createDialog} className="create-task-dialog" aria-label={tr("添加任务")} onCancel={e => { e.preventDefault(); closeCreate(); }}>
                     <form
                       className="create-task-form"
-                      data-dirty={!!newTitle.trim() || !!newParent || newStage!==initialNewStage.current || creating}
+                      data-dirty={!!newTitle.trim() || newStage!==initialNewStage.current || creating}
                       onSubmit={async (e) => {
                         e.preventDefault();
                         setCreating(true);
@@ -581,7 +626,9 @@ export function App() {
                           await qc.invalidateQueries({
                             queryKey: ["tasks", projectId],
                           });
-                          nav("/projects/" + projectId + "/tasks/" + t.id);
+                          nav("/projects/" + projectId + "/tasks/" + t.id, {
+                            state: overview ? { overviewProject: projectId } : undefined,
+                          });
                         } catch (err) {
                           setError((err as Error).message);
                         } finally {
@@ -601,19 +648,6 @@ export function App() {
                         autoFocus
                       /></label>
                       <label>{tr("阶段")}<select aria-label={tr("新任务阶段")} disabled={creating} value={newStage} onChange={event=>setNewStage(event.target.value)}>{stages.map(([value,label])=><option key={value} value={value}>{tr(label)}</option>)}</select></label>
-                      <label>{tr("父任务")}<select
-                        disabled={creating}
-                        aria-label={tr("父任务")}
-                        value={newParent}
-                        onChange={(e) => setNewParent(e.target.value)}
-                      >
-                        <option value="">{tr("顶层任务")}</option>
-                        {roots.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {tr("{title} 的子任务",{title:t.title})}
-                          </option>
-                        ))}
-                      </select></label>
                       <div className="create-task-actions"><button type="button" onClick={closeCreate} disabled={creating}>{tr("取消")}</button><button className="primary" disabled={creating || !newTitle.trim()}>
                         {creating ? tr("添加中…") : tr("创建任务")}
                       </button></div>
@@ -641,6 +675,7 @@ export function App() {
           }}
         />
       )}
+      <TaskReminders />
     </div>
   );
 }

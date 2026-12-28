@@ -30,6 +30,8 @@ export const contentMessages: Messages = {
  '恢复本机草稿': 'Restore local draft', '重试保存': 'Retry save', '复制失败，请手动复制': 'Could not copy. Please copy manually.',
  '复制草稿': 'Copy draft', '重新载入会丢弃本地草稿，是否继续？': 'Reloading will discard your local draft. Continue?', '重新载入': 'Reload',
  '日程详情': 'Event details', '开始时间': 'Start time', '结束时间': 'End time', '日程标题': 'Event title',
+ '不提醒': 'No reminder', '日程开始时': 'At start time', '15 分钟前': '15 minutes before', '30 分钟前': '30 minutes before',
+ '1 小时前': '1 hour before', '6 小时前': '6 hours before', '1 天前': '1 day before', '3 天前': '3 days before',
  '请输入日程标题': 'Enter an event title', '结束时间必须晚于开始时间': 'End time must be after start time',
  '请保留此页面；可复制草稿备份。': 'Keep this page open. You can copy the draft as a backup.',
  '保存结果尚未确认，请同步日程后继续拖动。': 'The save result is unconfirmed. Sync events before dragging again.',

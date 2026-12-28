@@ -9,7 +9,8 @@ import {useAutosave} from "../../components/editor/useAutosave";
 import {ObjectProperties} from "../../components/object/ObjectProperties";
 import {ObjectMenu} from "../../components/object/ObjectMenu";
 import {toInput,fromInput} from "./time";
-type Draft={title:string;body_document:BodyDocument;start_at:string;end_at:string};
+import {REMINDER_OPTIONS,type EventReminder} from "./reminder";
+type Draft={title:string;body_document:BodyDocument;start_at:string;end_at:string;reminder:EventReminder};
 function validTimes(start:string,end:string,zone:string){const a=DateTime.fromISO(start,{zone}),b=DateTime.fromISO(end,{zone});return a.isValid&&b.isValid&&b.toMillis()>a.toMillis();}
 export function EventEditor({
   event,
@@ -31,6 +32,7 @@ export function EventEditor({
       body_document: event.body_document ?? { version: 1, blocks: [] },
       start_at: toInput(event.start_at, zone),
       end_at: toInput(event.end_at, zone),
+      reminder: event.reminder ?? "none",
     },
     event.version,
     async (d, v) =>
@@ -80,6 +82,22 @@ export function EventEditor({
               />
             </label>
           ))}
+          <label className="task-property" data-property="reminder">
+            <select
+              aria-label={t("提醒")}
+              disabled={archived}
+              value={a.draft.reminder}
+              onChange={(e) =>
+                a.setDraft((d) => ({ ...d, reminder: e.target.value as EventReminder }))
+              }
+            >
+              {REMINDER_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {t(option.label)}
+                </option>
+              ))}
+            </select>
+          </label>
         </ObjectProperties>}>
           <input
             className="task-inline-title"

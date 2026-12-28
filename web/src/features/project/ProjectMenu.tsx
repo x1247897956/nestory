@@ -57,7 +57,7 @@ export function ProjectMenu({ project, onRename }: {
     <div ref={panel} id={`project-menu-${project.id}`} popover="auto" className="project-row-menu" aria-label={tr("{title}设置",{title:project.title})}>
       <button disabled={busy || !!project.archived_at} onClick={() => { panel.current?.hidePopover(); onRename(); }}><MenuIcon action="rename"/>{tr("重命名")}</button>
       <button disabled={busy} onClick={() => void change({ archived: !project.archived_at })}><MenuIcon action="archive"/>{project.archived_at ? tr("取消归档") : tr("归档")}</button>
-      <button disabled={busy || !!project.archived_at} onClick={() => void change({ pinned: !project.pinned })}><MenuIcon action="pin"/>{project.pinned ? tr("取消置顶") : tr("置顶")}</button>
+      <button disabled={busy || !!project.archived_at} onClick={() => void change({ pinned: !project.pinned })}><MenuIcon action="pin"/>{project.pinned ? tr("取消固定") : tr("固定")}</button>
       <DeleteButton type="projects" id={project.id} projectId={project.id} label={tr("删除")} icon={<MenuIcon action="delete"/>} disabled={busy || !!project.archived_at}
         onOpen={() => { panel.current?.hidePopover(); trigger.current?.focus(); }}/>
       {error && <p role="alert">{translateError(error)}</p>}

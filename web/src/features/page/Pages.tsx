@@ -12,7 +12,7 @@ import { ObjectProperties } from "../../components/object/ObjectProperties";
 import {ObjectEditorHeader, ObjectEditorBody, ObjectEditorFooter} from "../../components/object/ObjectEditor";
 import "./pages.css";
 import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, abandonCreateIntent, recoverCreateInput } from "../../app/api";
 import { LazyBlockEditor } from "../../components/editor/LazyBlockEditor";
@@ -45,6 +45,7 @@ export function Pages({
   const [params] = useSearchParams();
   const qc = useQueryClient();
   const nav = useNavigate();
+  const location = useLocation();
   const overviewBackground=useOverviewBackground(projectId);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -111,7 +112,11 @@ export function Pages({
         !context.current.pageId
       ) {
         createdId.current = next.id;
-        nav("/projects/" + originProject + "/pages/" + next.id);
+        const fromOverview = location.state?.overviewProject === originProject;
+        nav("/projects/" + originProject + "/pages/" + next.id, {
+          replace: params.get("create") === "1",
+          state: fromOverview ? { overviewProject: originProject } : undefined,
+        });
       }
     } catch (e) {
       if (mounted.current && context.current.projectId === originProject)

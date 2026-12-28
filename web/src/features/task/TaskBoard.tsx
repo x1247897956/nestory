@@ -1,6 +1,7 @@
 import {useI18n, t as tr} from "../../i18n";
 import { useRef, useMemo, type DragEvent } from 'react';
 import { type TaskProperties as Task, stages, priorities } from '../../app/api';
+import { formatDueDisplay } from './DueDatePicker';
 import './task-board.css';
 
 type TaskBoardProps = {
@@ -85,7 +86,7 @@ export function TaskBoard({ projectId, tasks, allTasks, readOnly, busy, onOpen, 
                 <button type="button" className="task-board-open" aria-label={tr("打开任务 {title}",{title:task.title})} onClick={() => onOpen(task)}>
                   {task.parent_id && <span className="task-board-parent">{tr("父任务 ·")} {parent?.title ?? tr("未找到父任务")}</span>}
                   <span className="task-board-title">{task.title}</span>
-                  <span className="task-board-meta"><span>{tr("优先级 ·")} {tr(priority)}</span>{task.due_date && <time dateTime={task.due_date}>{tr("截止")} {task.due_date}</time>}</span>
+                  <span className="task-board-meta"><span>{tr("优先级 ·")} {tr(priority)}</span>{task.due_date && <time dateTime={task.due_date}>{tr("截止")} {formatDueDisplay(task.due_date)}</time>}</span>
                 </button>
                 <div className="task-board-stage-control">
                   <select aria-label={tr("更改看板阶段 {title}",{title:task.title})} value={knownStage(task.stage) ? task.stage : 'todo'}

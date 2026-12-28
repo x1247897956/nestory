@@ -60,6 +60,12 @@ schema10使用SQLite内建FTS5 trigram索引。search_documents仅保存从标�
 
 搜索保留LIKE子串语义，而非改成按词MATCH。一般查询通过trigram加速；少于三个字符及需ESCAPE的字面符号查询在派生文本上匹配，避免查询时解析完整JSON。匹配ID只物化一次，再求总数、排序分页；独立正文仍不改变。索引增加磁盘占用及正文更新成本，不能声称任意规模/查询都为常数时间。
 
+## 邮件通知与后台循环
+
+`internal/notify` 提供 SMTP 发送器、每 30 秒执行一次的调度器和设置页测试邮件服务；`eventmeta` 定义日程提醒选项与偏移，供 event、object 和 notify 共用。调度器仅在后端 `config.SMTP.Enabled()` 时由 `cmd/noteapp` 与 HTTP 服务一起启动，并随 `signal.NotifyContext` 的 ctx 退出；未配置时只记录一次日志，不启动循环。
+
+候选发现、去重键和重试状态保存在 `notification_deliveries`（schema12）；发送在 SQL 事务之外执行，避免占用唯一数据库连接。该表是运行记录，不进入工作空间导出，也不参与恢复前的空库检查。SMTP 凭据只从部署 `.env` 读取，不写入数据库、导出、日志或 API 响应；状态接口只返回开启标志和打码后的收件地址。任务截止日期兼容 `YYYY-MM-DD` 与 `YYYY-MM-DDTHH:MM`，提醒按日期部分判断当天到期。
+
 ## 稳定性边界（schema8）
 
 `idempotency.Create`是创建操作专用的事务辅助函数：请求ID、作用域、规范化输入摘要和原始创建结果与对象插入在同一个SQLite事务提交。同ID同输入重放原结果；ID被其他输入或作用域使用时409；没有请求ID的旧API仍可调用。它不引入服务容器、队列或通用工作流。请求记录目前保留，不做会破坏旧重试语义的自动过期清理。

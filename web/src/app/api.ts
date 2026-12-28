@@ -20,6 +20,7 @@ export type Task = {
   stage: string;
   priority: string;
   due_date: string | null;
+  reminder?: string | null;
   position: number;
   version: number;
   created_at: number;

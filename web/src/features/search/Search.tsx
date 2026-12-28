@@ -1,13 +1,20 @@
 import {t, useI18n} from "../../i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../app/api";
 import { ItemList, type Item } from "../workspace/Workspace";
 export function Search() {
   useI18n();
-  const [q, setQ] = useState("");
+  const [params, setParams] = useSearchParams();
+  const urlQuery = params.get("q") ?? "";
+  const [q, setQ] = useState(urlQuery);
   const [archived, setArchived] = useState(false);
   const [offset, setOffset] = useState(0);
+  useEffect(() => {
+    setQ(urlQuery);
+    setOffset(0);
+  }, [urlQuery]);
   const r = useQuery({
     queryKey: ["search", q, archived, offset],
     queryFn: () =>
@@ -28,8 +35,10 @@ export function Search() {
         aria-label={t("搜索标题与正文")}
         value={q}
         onChange={(e) => {
-          setQ(e.target.value);
+          const next = e.target.value;
+          setQ(next);
           setOffset(0);
+          setParams(next ? { q: next } : {}, { replace: true });
         }}
         placeholder={t("搜索标题与正文")}
       />

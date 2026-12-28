@@ -37,7 +37,8 @@ export function matchesFilters(task:FilterObject,filters:TaskFilter[],values:Pro
  return filters.every(f=>{
  const timestamp=f.field==='created_at'?task.created_at:f.field==='updated_at'?task.updated_at:undefined;
  const localDate=typeof timestamp==='number'&&Number.isFinite(timestamp)?DateTime.fromMillis(timestamp,{zone}).toISODate():null;
- const value:PropertyValue=['created_at','updated_at'].includes(f.field)?localDate:f.field==='title'?task.title:f.field==='stage'?task.stage??null:f.field==='priority'?task.priority??null:f.field==='due_date'?task.due_date??null:values[task.id]?.[f.field]??null;
+ const rawDue = task.due_date ? task.due_date.slice(0, 10) : null;
+ const value:PropertyValue=['created_at','updated_at'].includes(f.field)?localDate:f.field==='title'?task.title:f.field==='stage'?task.stage??null:f.field==='priority'?task.priority??null:f.field==='due_date'?rawDue:values[task.id]?.[f.field]??null;
  const empty=value==null||value===''||(Array.isArray(value)&&value.length===0);
  if(f.op==='empty')return empty;
  if(f.op==='not_empty')return !empty;
