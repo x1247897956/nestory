@@ -13,6 +13,14 @@ services:
       APP_DATA_DIR: /data
       APP_ALLOWED_HOSTS: ${APP_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
       APP_UPLOAD_LIMIT: ${APP_UPLOAD_LIMIT:-20971520}
+      APP_SMTP_HOST: ${APP_SMTP_HOST:-}
+      APP_SMTP_PORT: ${APP_SMTP_PORT:-465}
+      APP_SMTP_USERNAME: ${APP_SMTP_USERNAME:-}
+      APP_SMTP_PASSWORD: ${APP_SMTP_PASSWORD:-}
+      APP_SMTP_FROM: ${APP_SMTP_FROM:-}
+      APP_SMTP_SECURITY: ${APP_SMTP_SECURITY:-auto}
+      APP_NOTIFY_TO: ${APP_NOTIFY_TO:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
     volumes:
       - noteapp-data:/data
     healthcheck:
