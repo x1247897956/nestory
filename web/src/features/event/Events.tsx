@@ -7,7 +7,6 @@ import { SortControl } from "../view/SortControl";
 import { eventSortFields, normalizeSort, sortObjects, type SortSpec } from "../view/sorting";
 import { EventEditor } from "./EventEditor";
 export { EventEditor } from "./EventEditor";
-import type { EventReminder } from "./reminder";
 import { ObjectDialog, useOverviewBackground } from "../../components/object/ObjectDialog";
 import "./events.css";
 import { SaveIndicator } from "../../components/editor/SaveIndicator";
@@ -15,7 +14,7 @@ import type { EventChangeArg } from "@fullcalendar/core";
 import type { BodyDocument } from "../../app/document";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -26,6 +25,7 @@ import zhCN from "@fullcalendar/core/locales/zh-cn";
 import { DateTime } from "luxon";
 import { api, propertiesOf, abandonCreateIntent } from "../../app/api";
 import { toInput, fromInput } from "./time";
+import type { EventReminder } from "./reminder";
 import { calendarTimeFormat, readSettings, useSettings } from '../settings/preferences';
 export type CalendarEvent = {
   id: string;
@@ -34,7 +34,7 @@ export type CalendarEvent = {
   body_document: BodyDocument;
   start_at: string;
   end_at: string;
-  reminder: EventReminder;
+  reminder?: EventReminder;
   version: number;
 };
 export type EventProperties = Omit<CalendarEvent, "body_document">;
@@ -62,7 +62,6 @@ export function Events({
 }) {
   const {language} = useI18n();
   const nav = useNavigate();
-  const location = useLocation();
   const settings = useSettings();
   const [preferences,setPreferences] = useProjectPreferences(projectId,"events",{...defaultPreferences,calendarView:settings.calendarView},normalizePreferences);
   const overviewBackground=useOverviewBackground(projectId);
@@ -192,11 +191,7 @@ export function Events({
         setSelection(undefined);
         setBusy(false);
       });
-      const fromOverview = location.state?.overviewProject === owner;
-      nav("/projects/" + owner + "/events/" + v.id, {
-        replace: params.get("create") === "1",
-        state: fromOverview ? { overviewProject: owner } : undefined,
-      });
+      nav("/projects/" + owner + "/events/" + v.id);
     } catch (e) {
       if (mounted.current && currentProject.current === owner)
         setError((e as Error).message);
@@ -368,6 +363,96 @@ export function Events({
               {t("日程加载失败")}<button onClick={() => void events.refetch()}>{t("重试")}</button>
             </p>
           )}
+          {selection && !archived && (
+            <dialog
+              ref={dialog}
+              className="event-create-dialog"
+              aria-label={t("新建日程")}
+              onCancel={(e) => {
+                e.preventDefault();
+                if (!busy && (!dirty || confirm(t("日程尚未保存，是否关闭？")))) {
+                  try { abandonCreation(); } catch(e) { setError((e as Error).message); return; }
+                  setSelection(undefined);
+                  setTitle("");
+                  setError("");
+                }
+              }}
+            >
+              <form
+                aria-label={t("新建日程")}
+                data-dirty={dirty || busy}
+                onSubmit={(e) => e.preventDefault()}
+              >
+                <header>
+                  <h2>{t("新建日程")}</h2>
+                  <button
+                    type="button"
+                    aria-label={t("关闭新建日程")}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!dirty || confirm(t("日程尚未保存，是否关闭？"))) {
+                        try { abandonCreation(); } catch(e) { setError((e as Error).message); return; }
+                        setSelection(undefined);
+                        setTitle("");
+                        setError("");
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                </header>
+                <input
+                  autoFocus
+                  aria-label={t("新日程标题")}
+                  placeholder={t("日程标题")}
+                  disabled={busy}
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setError("");
+                  }}
+                />
+                <div className="event-create-times">
+                  {(["start", "end"] as const).map((key) => (
+                    <label key={key}>
+                      {key === "start" ? t("开始") : t("结束")}
+                      <input
+                        aria-label={
+                          key === "start" ? t("新日程开始") : t("新日程结束")
+                        }
+                        type="datetime-local"
+                        disabled={busy}
+                        value={selection[key]}
+                        onChange={(e) => {
+                          setSelection({ ...selection, [key]: e.target.value });
+                          setError("");
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+                {!validTimes(selection.start, selection.end, zone) && (
+                  <p role="alert">{t("结束时间必须晚于开始时间")}</p>
+                )}
+                {!dirty && !busy && !error ? (
+                  <div className="autosave-hint">{t("输入标题后自动保存")}</div>
+                ) : (
+                  <SaveIndicator busy={busy} dirty={dirty} error={translateError(error)} />
+                )}
+                {error && (
+                  <div role="alert">
+                    {translateError(error)}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void createEvent()}
+                    >
+                      {t("重试保存")}</button>
+                  </div>
+                )}
+              </form>
+            </dialog>
+          )}
           {error && !selection && <p role="alert">{translateError(error)}</p>}
           {unresolved && <button disabled={busy} onClick={async () => {
             setBusy(true);
@@ -376,98 +461,6 @@ export function Events({
             finally { setBusy(false); }
           }}>{t("同步日程")}</button>}
         </section>
-      )}
-      {selection && !archived && (
-        <dialog
-          ref={dialog}
-          className="event-create-dialog"
-          aria-label={t("新建日程")}
-          onCancel={(e) => {
-            e.preventDefault();
-            if (!busy && (!dirty || confirm(t("日程尚未保存，是否关闭？")))) {
-              try { abandonCreation(); } catch(e) { setError((e as Error).message); return; }
-              setSelection(undefined);
-              setTitle("");
-              setError("");
-              if (location.state?.overviewProject === projectId) nav("/projects/" + projectId);
-            }
-          }}
-        >
-          <form
-            aria-label={t("新建日程")}
-            data-dirty={dirty || busy}
-            onSubmit={(e) => e.preventDefault()}
-          >
-            <header>
-              <h2>{t("新建日程")}</h2>
-              <button
-                type="button"
-                aria-label={t("关闭新建日程")}
-                disabled={busy}
-                onClick={() => {
-                  if (!dirty || confirm(t("日程尚未保存，是否关闭？"))) {
-                    try { abandonCreation(); } catch(e) { setError((e as Error).message); return; }
-                    setSelection(undefined);
-                    setTitle("");
-                    setError("");
-                    if (location.state?.overviewProject === projectId) nav("/projects/" + projectId);
-                  }
-                }}
-              >
-                ×
-              </button>
-            </header>
-            <input
-              autoFocus
-              aria-label={t("新日程标题")}
-              placeholder={t("日程标题")}
-              disabled={busy}
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setError("");
-              }}
-            />
-            <div className="event-create-times">
-              {(["start", "end"] as const).map((key) => (
-                <label key={key}>
-                  {key === "start" ? t("开始") : t("结束")}
-                  <input
-                    aria-label={
-                      key === "start" ? t("新日程开始") : t("新日程结束")
-                    }
-                    type="datetime-local"
-                    disabled={busy}
-                    value={selection[key]}
-                    onChange={(e) => {
-                      setSelection({ ...selection, [key]: e.target.value });
-                      setError("");
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-            {!validTimes(selection.start, selection.end, zone) && (
-              <p role="alert">{t("结束时间必须晚于开始时间")}</p>
-            )}
-            {!dirty && !busy && !error ? (
-              <div className="autosave-hint">{t("输入标题后自动保存")}</div>
-            ) : (
-              <SaveIndicator busy={busy} dirty={dirty} error={translateError(error)} />
-            )}
-            {error && (
-              <div role="alert">
-                {translateError(error)}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void createEvent()}
-                >
-                  {t("重试保存")}</button>
-              </div>
-            )}
-          </form>
-        </dialog>
       )}
       {eventId && (
         <ObjectDialog projectId={projectId} projectTitle={projectTitle} type="events" title={detail.data?.title ?? t("加载中…")}>

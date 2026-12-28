@@ -1,5 +1,5 @@
 import {t, useI18n, translateError} from "../../i18n";
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../app/api';
 import { defaultSettings, normalizeSettings, readSettings, resetPreferences, saveSettings, updateSettings, useSettings, useSettingsStorageError, type Settings } from './preferences';
@@ -66,9 +66,20 @@ function initialGroup(): GroupId {
  return 'general';
 }
 
-function Row({title,description,children}:{title:string;description?:string;children:ReactNode}) {
+function Row({title,description,htmlFor,children}:{title:string;description?:string;htmlFor?:string;children:ReactNode}) {
  useI18n();
- return <div className="setting-row"><div className="setting-copy"><span className="setting-title">{t(title)}</span>{description && <p>{t(description)}</p>}</div><div className="setting-control">{children}</div></div>;
+ const copy = htmlFor ? (
+  <label className="setting-copy" htmlFor={htmlFor}>
+   <span className="setting-title">{t(title)}</span>
+   {description && <span className="setting-description">{t(description)}</span>}
+  </label>
+ ) : (
+  <div className="setting-copy">
+   <span className="setting-title">{t(title)}</span>
+   {description && <p>{t(description)}</p>}
+  </div>
+ );
+ return <div className="setting-row">{copy}<div className="setting-control">{children}</div></div>;
 }
 
 function Choice<K extends keyof Settings>({name,setting,options}:{name:string;setting:K;options:readonly (readonly [Settings[K],string])[]}) {
@@ -138,39 +149,341 @@ function WorkspaceTransfer() {
  </div>;
 }
 
-type NotificationConfig = {enabled:boolean;recipients:string[]};
+type SmtpSecurity = 'auto' | 'tls' | 'starttls';
 
-function MailNotifications({config}:{config?:NotificationConfig}) {
- useI18n();
- const enabled=!!config?.enabled;
- const recipients=config?.recipients ?? [];
- const [busy,setBusy]=useState(false);
- const [status,setStatus]=useState('');
- const [error,setError]=useState('');
- const sendTest=async()=>{
-  if(!enabled || busy)return;
-  setBusy(true);setStatus('');setError('');
-  try{
-   await api('/notifications/test','POST');
-   setStatus('已发送，请检查收件箱（含垃圾邮件）。');
-  }catch(e){
-   const failure=e as {status?:number;message?:string};
-   if(failure.status===429)setError('请稍后再试（30 秒内只能发送一次）。');
-   else setError(failure.message || '操作失败，请检查连接后重试。');
-  }finally{setBusy(false);}
+export type NotificationSettings = {
+ enabled: boolean;
+ smtp_host: string;
+ smtp_port: number;
+ smtp_security: SmtpSecurity;
+ smtp_username: string;
+ smtp_password: string;
+ password_set: boolean;
+ smtp_from: string;
+ notify_to: string;
+ public_url: string;
+ updated_at?: number | string;
+};
+
+type NotificationForm = {
+ enabled: boolean;
+ smtp_host: string;
+ smtp_port: string;
+ smtp_security: SmtpSecurity;
+ smtp_username: string;
+ smtp_password: string;
+ smtp_from: string;
+ notify_to: string;
+ public_url: string;
+};
+
+const emptyNotificationForm: NotificationForm = {
+ enabled: false,
+ smtp_host: '',
+ smtp_port: '465',
+ smtp_security: 'auto',
+ smtp_username: '',
+ smtp_password: '',
+ smtp_from: '',
+ notify_to: '',
+ public_url: '',
+};
+
+function toNotificationForm(data: NotificationSettings): NotificationForm {
+ return {
+  enabled: !!data.enabled,
+  smtp_host: data.smtp_host ?? '',
+  smtp_port: String(data.smtp_port && data.smtp_port > 0 ? data.smtp_port : 465),
+  smtp_security: data.smtp_security === 'tls' || data.smtp_security === 'starttls' ? data.smtp_security : 'auto',
+  smtp_username: data.smtp_username ?? '',
+  smtp_password: '',
+  smtp_from: data.smtp_from ?? '',
+  notify_to: data.notify_to ?? '',
+  public_url: data.public_url ?? '',
  };
+}
+
+function isConfigured(data?: NotificationSettings): boolean {
+ return !!(data && data.smtp_host.trim() && data.smtp_from.trim() && data.notify_to.trim());
+}
+
+function MailNotifications() {
+ useI18n();
+ const queryClient = useQueryClient();
+ const settingsQuery = useQuery({
+  queryKey: ['notifications-settings'],
+  queryFn: () => api<NotificationSettings>('/notifications/settings'),
+ });
+ const [form, setForm] = useState<NotificationForm>(emptyNotificationForm);
+ const [clearPassword, setClearPassword] = useState(false);
+ const [saving, setSaving] = useState(false);
+ const [saveStatus, setSaveStatus] = useState('');
+ const [saveError, setSaveError] = useState('');
+ const [testBusy, setTestBusy] = useState(false);
+ const [testStatus, setTestStatus] = useState('');
+ const [testError, setTestError] = useState('');
+
+ useEffect(() => {
+  if (!settingsQuery.data) return;
+  setForm(toNotificationForm(settingsQuery.data));
+  setClearPassword(false);
+ }, [settingsQuery.data]);
+
+ const data = settingsQuery.data;
+ const configured = isConfigured(data);
+ const passwordSet = !!data?.password_set;
+ const statusLabel = settingsQuery.isPending
+  ? '正在读取…'
+  : configured && data?.enabled
+   ? '已开启'
+   : configured
+    ? '已配置（未启用）'
+    : '未配置';
+
+ const updateField = <K extends keyof NotificationForm>(key: K, value: NotificationForm[K]) => {
+  setForm(prev => ({ ...prev, [key]: value }));
+  setSaveStatus('');
+  setSaveError('');
+ };
+
+ const saveConfig = async (event: FormEvent) => {
+  event.preventDefault();
+  if (saving) return;
+  setSaveStatus('');
+  setSaveError('');
+  const portText = form.smtp_port.trim();
+  const port = portText === '' ? 465 : Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+   setSaveError('SMTP 端口必须为 1–65535 之间的整数。');
+   return;
+  }
+  setSaving(true);
+  try {
+   const payload: Record<string, unknown> = {
+    enabled: form.enabled,
+    smtp_host: form.smtp_host.trim(),
+    smtp_port: port,
+    smtp_security: form.smtp_security,
+    smtp_username: form.smtp_username.trim(),
+    smtp_password: clearPassword ? '' : form.smtp_password,
+    smtp_from: form.smtp_from.trim(),
+    notify_to: form.notify_to.trim(),
+    public_url: form.public_url.trim(),
+   };
+   if (clearPassword) payload.clear_password = true;
+   const saved = await api<NotificationSettings>('/notifications/settings', 'PUT', payload);
+   queryClient.setQueryData(['notifications-settings'], saved);
+   setForm(toNotificationForm(saved));
+   setClearPassword(false);
+   setSaveStatus('邮件通知配置已保存并立即生效。');
+  } catch (e) {
+   setSaveError((e as Error).message || '操作失败，请检查连接后重试。');
+  } finally {
+   setSaving(false);
+  }
+ };
+
+ const sendTest = async () => {
+  if (!configured || testBusy) return;
+  setTestBusy(true);
+  setTestStatus('');
+  setTestError('');
+  try {
+   await api('/notifications/test', 'POST');
+   setTestStatus('已发送，请检查收件箱（含垃圾邮件）。');
+  } catch (e) {
+   const err = e as { status?: number; message?: string };
+   if (err.status === 429) setTestError('请稍后再试（30 秒内只能发送一次）。');
+   else if (err.status === 409) setTestError(err.message || '邮件通知尚未配置完整，请先填写并保存 SMTP 配置。');
+   else setTestError(err.message || '操作失败，请检查连接后重试。');
+  } finally {
+   setTestBusy(false);
+  }
+ };
+
  return <div className="settings-group-stack" id="settings-notifications">
-  <div className="settings-block">
-   <h3 className="settings-block-title">{t("邮件通知")}</h3>
-   <div className="settings-card">
-    <Row title="通知状态" description="凭据与收件地址只在部署目录的 .env 中配置。"><span className="settings-value">{enabled?t("已开启"):t("未配置")}</span></Row>
-    {enabled && <Row title="收件地址"><span className="settings-value">{recipients.join(", ")}</span></Row>}
-    <Row title="提醒规则" description="任务在截止日期当天 9:00 汇总提醒；日程按每条日程的提醒设置发送。"><span/></Row>
-    <Row title="测试发送" description="发送一封测试邮件，确认 SMTP 配置可用。"><button disabled={!enabled || busy} onClick={()=>void sendTest()}>{busy?t("正在发送…"):t("发送测试邮件")}</button></Row>
+  {settingsQuery.isError && (
+   <p role="alert" className="settings-error">
+    {t("邮件通知配置读取失败。")}
+    <button type="button" onClick={() => void settingsQuery.refetch()}>{t("重试")}</button>
+   </p>
+  )}
+
+  <form onSubmit={event => void saveConfig(event)} className="settings-group-stack">
+   <div className="settings-block">
+    <h3 className="settings-block-title">{t("状态概览")}</h3>
+    <div className="settings-card">
+     <Row
+      title="启用邮件通知"
+      description="开启后将按日程提醒和任务截止日期自动发送邮件。"
+      htmlFor="notifications-enabled"
+     >
+      <input
+       id="notifications-enabled"
+       type="checkbox"
+       role="switch"
+       disabled={settingsQuery.isPending || saving}
+       checked={form.enabled}
+       onChange={event => updateField('enabled', event.target.checked)}
+      />
+     </Row>
+     <Row
+      title="当前配置状态"
+      description="任务在截止日期当天 9:00 汇总提醒；日程按每条日程的提醒设置发送。"
+     >
+      <span className="settings-value">{t(statusLabel)}</span>
+     </Row>
+    </div>
    </div>
-   {!enabled && <p className="settings-help">{t("邮件通知未配置。")}<a href={repository+'/blob/main/docs/configuration.md#邮件通知'} target="_blank" rel="noreferrer">{t("配置说明")}<span aria-hidden="true">↗</span></a></p>}
-   {status && <p role="status" className="settings-feedback">{t(status)}</p>}
-   {error && <p role="alert" className="settings-error">{translateError(error)}</p>}
+
+   <div className="settings-block">
+    <h3 className="settings-block-title">{t("SMTP 服务器配置")}</h3>
+    <div className="settings-card">
+     <Row title="SMTP 主机" htmlFor="smtp-host">
+      <input
+       id="smtp-host"
+       type="text"
+       value={form.smtp_host}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="smtp.qq.com"
+       onChange={event => updateField('smtp_host', event.target.value)}
+      />
+     </Row>
+     <Row title="SMTP 端口" description="默认 465（TLS）或 587（STARTTLS）。" htmlFor="smtp-port">
+      <input
+       id="smtp-port"
+       type="number"
+       min={1}
+       max={65535}
+       value={form.smtp_port}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="465"
+       onChange={event => updateField('smtp_port', event.target.value)}
+      />
+     </Row>
+     <Row title="加密方式" description="自动模式下，465 端口使用 TLS，其他端口使用 STARTTLS。" htmlFor="smtp-security">
+      <select
+       id="smtp-security"
+       value={form.smtp_security}
+       disabled={settingsQuery.isPending || saving}
+       onChange={event => updateField('smtp_security', event.target.value as SmtpSecurity)}
+      >
+       <option value="auto">{t("自动")}</option>
+       <option value="tls">TLS</option>
+       <option value="starttls">STARTTLS</option>
+      </select>
+     </Row>
+     <Row title="用户名" htmlFor="smtp-username">
+      <input
+       id="smtp-username"
+       type="text"
+       value={form.smtp_username}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="me@qq.com"
+       onChange={event => updateField('smtp_username', event.target.value)}
+      />
+     </Row>
+     <Row title="密码 / 授权码" description="QQ、163、Gmail 等邮箱请使用授权码或应用专用密码。" htmlFor="smtp-password">
+      <div className="settings-password-field">
+       <input
+        id="smtp-password"
+        type="password"
+        autoComplete="new-password"
+        value={form.smtp_password}
+        disabled={settingsQuery.isPending || saving}
+        placeholder={
+         clearPassword
+          ? t("保存后将清空已保存的密码")
+          : passwordSet
+           ? t("已保存，留空保持不变")
+           : t("请输入 SMTP 密码或授权码")
+        }
+        onChange={event => {
+         if (clearPassword) setClearPassword(false);
+         updateField('smtp_password', event.target.value);
+        }}
+       />
+       {passwordSet && !clearPassword && (
+        <button
+         type="button"
+         disabled={settingsQuery.isPending || saving}
+         onClick={() => {
+          setClearPassword(true);
+          updateField('smtp_password', '');
+         }}
+        >
+         {t("清除密码")}
+        </button>
+       )}
+       {passwordSet && clearPassword && (
+        <button
+         type="button"
+         disabled={settingsQuery.isPending || saving}
+         onClick={() => setClearPassword(false)}
+        >
+         {t("取消清除")}
+        </button>
+       )}
+      </div>
+     </Row>
+     <Row title="发件人" htmlFor="smtp-from">
+      <input
+       id="smtp-from"
+       type="text"
+       value={form.smtp_from}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="Nestory <me@qq.com>"
+       onChange={event => updateField('smtp_from', event.target.value)}
+      />
+     </Row>
+     <Row title="收件人" description="多个邮箱请用英文逗号分隔。" htmlFor="smtp-notify-to">
+      <input
+       id="smtp-notify-to"
+       type="text"
+       value={form.notify_to}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="me@qq.com"
+       onChange={event => updateField('notify_to', event.target.value)}
+      />
+     </Row>
+     <Row title="应用访问地址" description="可选，用于在提醒邮件中附带打开链接。" htmlFor="smtp-public-url">
+      <input
+       id="smtp-public-url"
+       type="url"
+       value={form.public_url}
+       disabled={settingsQuery.isPending || saving}
+       placeholder="http://127.0.0.1:8080"
+       onChange={event => updateField('public_url', event.target.value)}
+      />
+     </Row>
+    </div>
+    <div className="settings-form-actions">
+     <button type="submit" className="primary" disabled={settingsQuery.isPending || saving}>
+      {saving ? t("正在保存…") : t("保存配置")}
+     </button>
+    </div>
+    {saveStatus && <p role="status" className="settings-feedback">{t(saveStatus)}</p>}
+    {saveError && <p role="alert" className="settings-error">{translateError(saveError)}</p>}
+   </div>
+  </form>
+
+  <div className="settings-block">
+   <h3 className="settings-block-title">{t("测试邮件")}</h3>
+   <div className="settings-card">
+    <Row title="测试发送" description="使用当前已保存的 SMTP 配置发送一封测试邮件。">
+     <button type="button" disabled={!configured || testBusy || settingsQuery.isPending} onClick={() => void sendTest()}>
+      {testBusy ? t("正在发送…") : t("发送测试邮件")}
+     </button>
+    </Row>
+   </div>
+   {testStatus && <p role="status" className="settings-feedback">{t(testStatus)}</p>}
+   {testError && <p role="alert" className="settings-error">{translateError(testError)}</p>}
+   <p className="settings-help">
+    {t("查看常见邮箱（QQ、163、Gmail 等）的 SMTP 配置与排查说明：")}
+    <a href={repository+'/blob/main/docs/configuration.md#邮件通知'} target="_blank" rel="noreferrer">
+     {t("配置说明")}<span aria-hidden="true">↗</span>
+    </a>
+   </p>
   </div>
  </div>;
 }
@@ -184,7 +497,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
  const [notice,setNotice]=useState('');
  const [error,setError]=useState('');
  const preferenceInput=useRef<HTMLInputElement>(null);
- const config=useQuery({queryKey:['config'],queryFn:()=>api<{timezone:string;version:string;notifications?:{enabled:boolean;recipients:string[]}}>('/config')});
+ const config=useQuery({queryKey:['config'],queryFn:()=>api<{timezone:string;version:string}>('/config')});
 
  useEffect(() => {
   if (!onClose) return;
@@ -322,7 +635,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'notifications' && <MailNotifications config={config.data?.notifications}/>}
+     {active === 'notifications' && <MailNotifications/>}
 
      {active === 'data' && (
       <div className="settings-group-stack">

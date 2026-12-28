@@ -17,3 +17,16 @@ it('interpolates user names literally without translating or expanding their con
  expect(t('选择 {title}',{title:'设置 $& {count}'})).toBe('Choose 设置 $& {count}');
  expect(t('任务')).toBe('Tasks');expect(t('项目')).toBe('Projects');
 });
+it('provides English translations for email notification settings and event reminders',()=>{
+ setLanguage('en');
+ for(const key of [
+  '邮件通知','状态概览','启用邮件通知','当前配置状态','已开启','已配置（未启用）','未配置',
+  'SMTP 服务器配置','SMTP 主机','SMTP 端口','加密方式','用户名','密码 / 授权码',
+  '已保存，留空保持不变','清除密码','发件人','收件人','应用访问地址','保存配置',
+  '测试邮件','发送测试邮件','配置说明',
+  '提醒','不提醒','日程开始时','15 分钟前','30 分钟前','1 小时前','6 小时前','1 天前','3 天前',
+ ]){
+  expect(englishMessages[key],key).toBeTruthy();
+  expect(t(key),key).not.toMatch(/[\u3400-\u9fff]/);
+ }
+});

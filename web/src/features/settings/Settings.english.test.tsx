@@ -1,11 +1,27 @@
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it} from 'vitest';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {SettingsPage} from './Settings';
+import {SettingsPage, type NotificationSettings} from './Settings';
 import {defaultSettings, readSettings, resetPreferences} from './preferences';
-function show(notifications?: {enabled:boolean;recipients:string[]}) {
+
+const defaultNotificationSettings: NotificationSettings = {
+ enabled: false,
+ smtp_host: '',
+ smtp_port: 465,
+ smtp_security: 'auto',
+ smtp_username: '',
+ smtp_password: '',
+ password_set: false,
+ smtp_from: '',
+ notify_to: '',
+ public_url: '',
+ updated_at: 0,
+};
+
+function show(notifications?: Partial<NotificationSettings>) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
- client.setQueryData(['config'],{timezone:'UTC',version:'test',...(notifications?{notifications}:{})});
+ client.setQueryData(['config'],{timezone:'UTC',version:'test'});
+ client.setQueryData(['notifications-settings'],{...defaultNotificationSettings,...notifications});
  render(<QueryClientProvider client={client}><SettingsPage/></QueryClientProvider>);
 }
 function preferencesFile(settings:Record<string,unknown>) {
@@ -60,22 +76,32 @@ it('renders invalid and oversized preference import errors in English',async()=>
  expect(readSettings().language).toBe('en');
 });
 
-it('renders email notification settings in English', () => {
+it('renders unconfigured email notification settings in English', () => {
  show();
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
  fireEvent.click(screen.getByRole('button',{name:'Email notifications'}));
  expect(screen.getByRole('heading',{level:1,name:'Email notifications'})).toBeVisible();
  expect(screen.getByText('Not configured')).toBeVisible();
  expect(screen.getByRole('link',{name:/Configuration guide/})).toHaveAttribute('href',expect.stringContaining('/docs/configuration.md#'));
+ expect(screen.getByRole('button',{name:'Save settings'})).toBeEnabled();
  expect(screen.getByRole('button',{name:'Send test email'})).toBeDisabled();
 });
 
-it('renders enabled email notification rules in English', () => {
- show({enabled:true,recipients:['m***@qq.com']});
+it('renders configured email notification settings with saved password hint in English', () => {
+ show({
+  enabled: true,
+  smtp_host: 'smtp.qq.com',
+  smtp_port: 465,
+  smtp_security: 'tls',
+  smtp_username: 'me@qq.com',
+  password_set: true,
+  smtp_from: 'me@qq.com',
+  notify_to: 'me@qq.com',
+ });
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
  fireEvent.click(screen.getByRole('button',{name:'Email notifications'}));
  expect(screen.getByText('Enabled')).toBeVisible();
- expect(screen.getByText('m***@qq.com')).toBeVisible();
- expect(screen.getByText('Tasks due today are summarized at 9:00 on their due date; events follow each event’s reminder setting.')).toBeVisible();
+ expect(screen.getByLabelText(/Password \/ App password/)).toHaveAttribute('placeholder','Saved; leave blank to keep unchanged');
+ expect(screen.getByRole('button',{name:'Clear password'})).toBeVisible();
  expect(screen.getByRole('button',{name:'Send test email'})).toBeEnabled();
 });

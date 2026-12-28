@@ -50,6 +50,12 @@ apperr包含invalid、not_found、conflict和too_large类别。HTTP适配层统�
 
 单实例、单数据库连接的部署模型保持不变。尚未增加数据库抽象或多实例写入支持。固有属性仍通过各类型专用事务写入；schema9自定义属性由customproperty模块管理定义和值，具体协议见[自定义属性API](custom-properties-api.md)。
 
+## 邮件通知与后台调度
+
+`internal/eventmeta` 集中定义日程提醒选项与偏移，`internal/notify` 使用 Go 标准库（`net/smtp`、`crypto/tls`、`mime`）实现 SMTP 发送、30 秒后台调度循环与测试邮件限流（30 秒一次、单次 20 秒超时）。
+
+SMTP 配置持久化在 SQLite 单行表 `notification_settings`，通过 `GET/PUT /api/v1/notifications/settings` 在设置页直接管理并即时生效；数据库未配置时可回退读取 `.env` 中的 `APP_SMTP_*` 变量，一旦在界面保存则以数据库为准。密码绝不写入 API 响应、日志、错误信息或工作空间导出 ZIP。投递去重与退避重试记录保存在 `notification_deliveries`（不进入工作空间导出），发送在数据库事务之外执行，并在发送前二次校验对象状态（已删除、已完成/已取消、已归档项目均不发送）。
+
 ## 块正文
 
 `internal/document` 校验三类对象共享的块文档：格式版本、块类型/ID唯一性、inline/table最小可读结构及规模限制。各类型服务在自己的版本事务中只保存 `body_document`；新建省略正文时保存空块文档，更新省略时保持正文，显式null拒绝。HTTP输入拒绝`body`与`legacy_body`等未知字段，响应没有这两项。错误恢复复制块JSON，Markdown仅在客户端导入/导出时转换。
@@ -59,12 +65,6 @@ schema7校验/迁移全部对象（包含归档和回收站）后删除旧Markdo
 schema10使用SQLite内建FTS5 trigram索引。search_documents仅保存从标题及块text/附件name派生的搜索文本；search_fts为其外部内容索引。它们不提供正文写入接口，可以从源对象重建，块JSON仍是唯一编辑与导出来源。SQLite触发器在源写入同一事务内更新索引，软删移除、批次恢复重建；归档过滤实时读取项目状态。不会把块ID、类型名、附件URL或样式值当正文搜索。
 
 搜索保留LIKE子串语义，而非改成按词MATCH。一般查询通过trigram加速；少于三个字符及需ESCAPE的字面符号查询在派生文本上匹配，避免查询时解析完整JSON。匹配ID只物化一次，再求总数、排序分页；独立正文仍不改变。索引增加磁盘占用及正文更新成本，不能声称任意规模/查询都为常数时间。
-
-## 邮件通知与后台循环
-
-`internal/notify` 提供 SMTP 发送器、每 30 秒执行一次的调度器和设置页测试邮件服务；`eventmeta` 定义日程提醒选项与偏移，供 event、object 和 notify 共用。调度器仅在后端 `config.SMTP.Enabled()` 时由 `cmd/noteapp` 与 HTTP 服务一起启动，并随 `signal.NotifyContext` 的 ctx 退出；未配置时只记录一次日志，不启动循环。
-
-候选发现、去重键和重试状态保存在 `notification_deliveries`（schema12）；发送在 SQL 事务之外执行，避免占用唯一数据库连接。该表是运行记录，不进入工作空间导出，也不参与恢复前的空库检查。SMTP 凭据只从部署 `.env` 读取，不写入数据库、导出、日志或 API 响应；状态接口只返回开启标志和打码后的收件地址。任务截止日期兼容 `YYYY-MM-DD` 与 `YYYY-MM-DDTHH:MM`，提醒按日期部分判断当天到期。
 
 ## 稳定性边界（schema8）
 

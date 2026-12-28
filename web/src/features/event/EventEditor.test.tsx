@@ -1,8 +1,7 @@
 import type { BodyDocument } from "../../app/document";
 import { renderObjectEditor as render } from "../../test/renderObjectEditor";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
-import { act } from "@testing-library/react";
 import { setLanguage } from "../../i18n/language";
 import { EventEditor } from "./Events";
 beforeEach(() => {
@@ -27,7 +26,6 @@ it("edits in deployment time and preserves Markdown on conflict", async () => {
         body_document: { version: 1, blocks: [] },
         start_at: "2026-10-24T01:00:30Z",
         end_at: "2026-10-24T02:00:00Z",
-        reminder: "none",
         version: 1,
       }}
       zone="Asia/Shanghai"
@@ -78,7 +76,6 @@ it("preserves the original fall-back offset while only Markdown changes", async 
         body_document: { version: 1, blocks: [] },
         start_at: "2026-11-01T01:30:30-05:00",
         end_at: "2026-11-01T02:30:45-05:00",
-        reminder: "none",
         version: 1,
       }}
       zone="America/New_York"
@@ -98,7 +95,7 @@ it("preserves the original fall-back offset while only Markdown changes", async 
 
 it("keeps invalid time drafts without saving", async () => {
   const save = vi.fn();
-  render(<EventEditor event={{id:"invalid",project_id:"p",title:"讨论",body_document:{version:1,blocks:[]},start_at:"2026-10-24T01:00:00Z",end_at:"2026-10-24T02:00:00Z",reminder:"none",version:1}} zone="Asia/Shanghai" archived={false} onSave={save} onReload={async()=>{}}/>);
+  render(<EventEditor event={{id:"invalid",project_id:"p",title:"讨论",body_document:{version:1,blocks:[]},start_at:"2026-10-24T01:00:00Z",end_at:"2026-10-24T02:00:00Z",version:1}} zone="Asia/Shanghai" archived={false} onSave={save} onReload={async()=>{}}/>);
   fireEvent.change(screen.getByLabelText("结束时间"), {target:{value:"2026-10-24T08:00"}});
   expect(screen.getByRole("alert")).toHaveTextContent("结束时间必须晚于开始时间");
   await new Promise(resolve => setTimeout(resolve, 900));
@@ -111,7 +108,7 @@ it("retains recovery after a failed reload and discards only in the successful r
     if (!succeeded) throw new Error("重新读取失败");
     beforeReset?.();
   });
-  render(<EventEditor event={{ id: "reload", project_id: "p", title: "原始标题", body_document: { version: 1, blocks: [] }, start_at: "2026-10-24T01:00:00Z", end_at: "2026-10-24T02:00:00Z", reminder: "none", version: 1 }} zone="Asia/Shanghai" archived={false} onSave={async () => { throw new Error("版本冲突"); }} onReload={reload} />);
+  render(<EventEditor event={{ id: "reload", project_id: "p", title: "原始标题", body_document: { version: 1, blocks: [] }, start_at: "2026-10-24T01:00:00Z", end_at: "2026-10-24T02:00:00Z", version: 1 }} zone="Asia/Shanghai" archived={false} onSave={async () => { throw new Error("版本冲突"); }} onReload={reload} />);
   fireEvent.change(screen.getByLabelText("日程标题"), { target: { value: "本地标题" } });
   await screen.findByRole("button", { name: "重新载入" });
   expect(window.localStorage.length).toBeGreaterThan(0);

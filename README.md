@@ -66,7 +66,7 @@ Plan events in a weekly or monthly calendar, or use the timeline to see their du
 - **Consistent editing** — Open details in a centered dialog, collapse properties, and edit content with automatic saving.
 - **Dashboard and search** — See open tasks and events across projects, and search titles and content.
 - **Language and preferences** — Choose English or Simplified Chinese in **Settings → General → Language**. The choice is saved in this browser; your own titles and content stay as written.
-- **Email reminders** — Configure SMTP in `.env` to receive a daily 9:00 digest of tasks due today and per-event reminder emails, and send a test email from Settings.
+- **Email reminders** — Configure SMTP directly in **Settings → Email notifications** (or optionally via `.env`) to receive daily task digests and per-event reminder emails. See the [email notification guide](docs/configuration.md#邮件通知).
 - **Archive and restore** — Archive finished projects and restore accidentally deleted content from the trash by deletion batch.
 
 ## For example: prepare a talk

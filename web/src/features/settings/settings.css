@@ -19,6 +19,13 @@
 .setting-control { flex-shrink:0; }
 .setting-control:has(.settings-value) { min-width:0; flex-shrink:1; overflow-wrap:anywhere; }
 .setting-control select { min-width:170px; padding:8px 30px 8px 10px; font-size:calc(13px * var(--interface-scale, 1)); background-color:var(--settings-surface); }
+.setting-control input[type="text"],
+.setting-control input[type="number"],
+.setting-control input[type="password"],
+.setting-control input[type="url"] { width:220px; max-width:100%; padding:6px 10px; font-size:calc(12.5px * var(--interface-scale, 1)); color:var(--settings-text); background-color:var(--settings-surface); border:1px solid var(--border); border-radius:6px; }
+.settings-password-field { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.settings-password-field button { white-space:nowrap; font-size:calc(12px * var(--interface-scale, 1)); padding:5px 10px; }
+.settings-form-actions { display:flex; justify-content:flex-end; margin-top:12px; }
 .settings-value { font-size:calc(13px * var(--interface-scale, 1)); color:var(--settings-muted); font-variant-numeric:tabular-nums; }
 .setting-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .setting-row input[role="switch"] { appearance:none; flex-shrink:0; width:36px; height:21px; padding:2px; border-radius:12px; background:var(--settings-switch); border:0; cursor:pointer; box-shadow:none; }

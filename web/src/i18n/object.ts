@@ -117,6 +117,7 @@ export const objectMessages: Messages = {
   },
   "开始时间": "Start time",
   "结束时间": "End time",
+  "提醒": "Reminder",
   "任务详情": "Task details",
   "笔记详情": "Note details",
   "日程详情": "Event details",
