@@ -55,8 +55,9 @@ type ConnectionView struct {
 
 // ConnectionTestInput is accepted by POST /api/v1/desktop/connection/test.
 type ConnectionTestInput struct {
-	RemoteURL string `json:"remote_url"`
-	Token     string `json:"token"`
+	RemoteURL  string `json:"remote_url"`
+	Token      string `json:"token"`
+	ClearToken bool   `json:"clear_token"`
 }
 
 // ConnectionUpdateInput is accepted by PUT /api/v1/desktop/connection.
@@ -568,13 +569,16 @@ func (g *Gateway) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := strings.TrimSpace(in.Token)
-	if token == "" {
-		g.mu.RLock()
-		if g.cfg.RemoteURL == remoteURL && g.cfg.Token != "" {
-			token = g.cfg.Token
+	token := ""
+	if !in.ClearToken {
+		token = strings.TrimSpace(in.Token)
+		if token == "" {
+			g.mu.RLock()
+			if g.cfg.RemoteURL == remoteURL && g.cfg.Token != "" {
+				token = g.cfg.Token
+			}
+			g.mu.RUnlock()
 		}
-		g.mu.RUnlock()
 	}
 
 	version, probeErr := g.probeRemote(r.Context(), target, token)

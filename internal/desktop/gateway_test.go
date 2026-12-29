@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"noteapp/internal/app"
@@ -363,5 +364,171 @@ func TestGatewayDualModeSwitchProxyAndPersistence(t *testing.T) {
 	}
 	if conn.Mode != "remote" || conn.RemoteURL != remoteSrv.URL || !conn.HasToken {
 		t.Fatalf("persisted config not restored: %+v", conn)
+	}
+}
+
+func TestGatewayTestConnectionClearToken(t *testing.T) {
+	const secret = "remote-nestory-secret"
+	remoteSrv, stopRemote := startRemoteNestory(t, secret)
+	defer stopRemote()
+
+	gw, err := desktop.NewGateway(desktop.Options{
+		DataDir:    t.TempDir(),
+		WebDistDir: makeWebDist(t),
+		Timezone:   "Asia/Shanghai",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+
+	gwSrv := httptest.NewServer(gw)
+	defer gwSrv.Close()
+
+	doJSON := func(method, p string, body any, extraHeaders map[string]string) (*http.Response, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != nil {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader = bytes.NewReader(raw)
+		}
+		req, err := http.NewRequest(method, gwSrv.URL+p, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for k, v := range extraHeaders {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, raw
+	}
+
+	// Save remote connection with token.
+	resp, raw := doJSON("PUT", "/api/v1/desktop/connection", map[string]any{
+		"mode":       "remote",
+		"remote_url": remoteSrv.URL,
+		"token":      secret,
+	}, map[string]string{"Origin": gwSrv.URL})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT remote connection got %d: %s", resp.StatusCode, raw)
+	}
+
+	// 1. clear_token: true skips saved-token fallback -> 401 with expected error message.
+	resp, raw = doJSON("POST", "/api/v1/desktop/connection/test", map[string]any{
+		"remote_url":  remoteSrv.URL,
+		"clear_token": true,
+	}, nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("clear_token test got %d, want 401: %s", resp.StatusCode, raw)
+	}
+	if !strings.Contains(string(raw), "远程服务器需要有效的访问密钥") {
+		t.Fatalf("clear_token test body = %s, want message containing 远程服务器需要有效的访问密钥", raw)
+	}
+
+	// 2. clear_token: true takes precedence over explicit token -> 401.
+	resp, raw = doJSON("POST", "/api/v1/desktop/connection/test", map[string]any{
+		"remote_url":  remoteSrv.URL,
+		"token":       secret,
+		"clear_token": true,
+	}, nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("clear_token + token test got %d, want 401: %s", resp.StatusCode, raw)
+	}
+	if !strings.Contains(string(raw), "远程服务器需要有效的访问密钥") {
+		t.Fatalf("clear_token + token test body = %s, want message containing 远程服务器需要有效的访问密钥", raw)
+	}
+
+	// 3. Test connection is read-only: subsequent request without clear_token still falls back to saved token -> 200.
+	resp, raw = doJSON("POST", "/api/v1/desktop/connection/test", map[string]any{
+		"remote_url": remoteSrv.URL,
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("post-clear_token fallback test got %d, want 200: %s", resp.StatusCode, raw)
+	}
+	resp, raw = doJSON("GET", "/api/v1/desktop/connection", nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET connection got %d: %s", resp.StatusCode, raw)
+	}
+	var conn desktop.ConnectionView
+	if err := json.Unmarshal(raw, &conn); err != nil {
+		t.Fatal(err)
+	}
+	if !conn.HasToken {
+		t.Fatalf("expected persisted token to remain intact after test connection, got %+v", conn)
+	}
+
+	// 4. Probing an unauthenticated remote with clear_token: true sends no Authorization header and returns 200.
+	var (
+		mu            sync.Mutex
+		receivedPaths []string
+		authHeaders   []string
+	)
+	noAuthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		receivedPaths = append(receivedPaths, r.URL.Path)
+		authHeaders = append(authHeaders, r.Header.Values("Authorization")...)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/status":
+			_, _ = w.Write([]byte(`{"required":false,"authenticated":true}`))
+		case "/api/v1/config":
+			_, _ = w.Write([]byte(`{"version":"v1.2.3-noauth","timezone":"Asia/Shanghai"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer noAuthSrv.Close()
+
+	// Save a token for noAuthSrv as well to prove clear_token suppresses fallback on unauthenticated probes.
+	resp, raw = doJSON("PUT", "/api/v1/desktop/connection", map[string]any{
+		"mode":       "remote",
+		"remote_url": noAuthSrv.URL,
+		"token":      secret,
+	}, map[string]string{"Origin": gwSrv.URL})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT noAuthSrv connection got %d: %s", resp.StatusCode, raw)
+	}
+
+	resp, raw = doJSON("POST", "/api/v1/desktop/connection/test", map[string]any{
+		"remote_url":  noAuthSrv.URL,
+		"clear_token": true,
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("no-auth clear_token test got %d, want 200: %s", resp.StatusCode, raw)
+	}
+	var testOut struct {
+		OK      bool   `json:"ok"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &testOut); err != nil {
+		t.Fatal(err)
+	}
+	if !testOut.OK || testOut.Version != "v1.2.3-noauth" {
+		t.Fatalf("unexpected no-auth test output: %+v", testOut)
+	}
+	mu.Lock()
+	gotPaths := append([]string(nil), receivedPaths...)
+	gotAuth := append([]string(nil), authHeaders...)
+	mu.Unlock()
+	if len(gotPaths) != 2 || gotPaths[0] != "/api/v1/auth/status" || gotPaths[1] != "/api/v1/config" {
+		t.Fatalf("unexpected probed paths: %v", gotPaths)
+	}
+	if len(gotAuth) != 0 {
+		t.Fatalf("expected no Authorization header with clear_token: true, got %v", gotAuth)
 	}
 }
