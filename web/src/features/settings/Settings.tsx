@@ -403,7 +403,11 @@ function DesktopConnectionSettings() {
   setTestError('');
   try {
    const payload: Record<string, unknown> = { remote_url: trimmed };
-   if (token.trim()) payload.token = token.trim();
+   if (clearToken) {
+    payload.clear_token = true;
+   } else if (token.trim()) {
+    payload.token = token.trim();
+   }
    const result = await api<{ ok: boolean; version: string }>('/desktop/connection/test', 'POST', payload);
    setTestStatus(t('连接成功，远程版本：{version}', { version: result.version || 'unknown' }));
   } catch (e) {
@@ -556,6 +560,10 @@ function DesktopConnectionSettings() {
            onClick={() => {
             setClearToken(true);
             setToken('');
+            setTestStatus('');
+            setTestError('');
+            setSaveStatus('');
+            setSaveError('');
            }}
           >
            {t("清除密钥")}
@@ -565,7 +573,13 @@ function DesktopConnectionSettings() {
           <button
            type="button"
            disabled={connectionQuery.isPending || saving || testing}
-           onClick={() => setClearToken(false)}
+           onClick={() => {
+            setClearToken(false);
+            setTestStatus('');
+            setTestError('');
+            setSaveStatus('');
+            setSaveError('');
+           }}
           >
            {t("取消清除")}
           </button>
