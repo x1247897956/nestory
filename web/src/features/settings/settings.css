@@ -25,6 +25,17 @@
 .setting-control input[type="url"] { width:220px; max-width:100%; padding:6px 10px; font-size:calc(12.5px * var(--interface-scale, 1)); color:var(--settings-text); background-color:var(--settings-surface); border:1px solid var(--border); border-radius:6px; }
 .settings-password-field { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
 .settings-password-field button { white-space:nowrap; font-size:calc(12px * var(--interface-scale, 1)); padding:5px 10px; }
+.settings-inline-control { display:flex; align-items:center; gap:8px; }
+.settings-inline-control input[type="number"] { width:84px; }
+.settings-inline-control button { white-space:nowrap; font-size:calc(12px * var(--interface-scale, 1)); padding:5px 10px; }
+.backup-history-row { align-items:flex-start; }
+.backup-history-row .setting-copy { max-width:none; width:100%; }
+.backup-snapshot-list { list-style:none; margin:10px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+.backup-snapshot-item { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:7px 10px; border-radius:6px; background:var(--settings-soft); font-size:calc(12px * var(--interface-scale, 1)); }
+.backup-snapshot-name { font-family:var(--ui-font-mono, monospace); color:var(--settings-text); overflow-wrap:anywhere; }
+.backup-snapshot-meta { display:flex; align-items:center; gap:10px; flex-shrink:0; color:var(--settings-muted); font-variant-numeric:tabular-nums; }
+.desktop-dir-control { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.settings-path { font-family:var(--ui-font-mono, monospace); font-size:calc(11.5px * var(--interface-scale, 1)); color:var(--settings-muted); background:var(--settings-soft); padding:4px 8px; border-radius:5px; max-width:280px; overflow-wrap:anywhere; }
 .settings-form-actions { display:flex; justify-content:flex-end; margin-top:12px; }
 .settings-value { font-size:calc(13px * var(--interface-scale, 1)); color:var(--settings-muted); font-variant-numeric:tabular-nums; }
 .setting-actions { display:flex; gap:8px; flex-wrap:wrap; }

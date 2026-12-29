@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { api } from "../../app/api";
+import { getDesktopBridge } from "../../app/desktop";
 import { t as tr, useI18n } from "../../i18n";
 import { formatDueDisplay, parseDueDate, reminderLabel } from "./DueDatePicker";
 
-type ReminderItem = {
+type ReminderTask = {
   id: string;
   title: string;
   project_id: string;
@@ -15,27 +16,99 @@ type ReminderItem = {
   reminder?: string | null;
 };
 
+type ReminderEvent = {
+  id: string;
+  title: string;
+  project_id: string;
+  project_title?: string;
+  start_at?: string | null;
+  starts_at?: string | null;
+  end_at?: string | null;
+  reminder?: string | null;
+  reminder_at?: string | null;
+};
+
+type WorkspaceReminderResponse = {
+  timezone: string;
+  tasks?: ReminderTask[];
+  events?: ReminderEvent[];
+};
+
 type ActiveToast = {
   key: string;
+  kind: "task" | "event";
   id: string;
   projectId: string;
   projectTitle: string;
   title: string;
-  dueDate: string;
-  reminder: string;
+  timeText: string;
+  kickerDetail: string;
 };
 
 const STORAGE_KEY = "noteapp:reminded:v1";
 
 function offsetMinutes(reminder: string): number | null {
   switch (reminder) {
-    case "at_time": return 0;
-    case "5m": return 5;
-    case "15m": return 15;
-    case "30m": return 30;
-    case "1h": return 60;
-    case "1d": return 24 * 60;
-    default: return null;
+    case "at_time":
+    case "at_start":
+      return 0;
+    case "5m":
+      return 5;
+    case "15m":
+      return 15;
+    case "30m":
+      return 30;
+    case "1h":
+      return 60;
+    case "6h":
+      return 6 * 60;
+    case "1d":
+      return 24 * 60;
+    case "3d":
+      return 3 * 24 * 60;
+    default:
+      return null;
+  }
+}
+
+function eventReminderLabel(reminder?: string | null): string {
+  switch (reminder) {
+    case "at_start":
+    case "at_time":
+      return tr("日程开始时");
+    case "5m":
+      return tr("提前 5 分钟");
+    case "15m":
+      return tr("15 分钟前");
+    case "30m":
+      return tr("30 分钟前");
+    case "1h":
+      return tr("1 小时前");
+    case "6h":
+      return tr("6 小时前");
+    case "1d":
+      return tr("1 天前");
+    case "3d":
+      return tr("3 天前");
+    default:
+      return tr("即将开始");
+  }
+}
+
+function dispatchNativeNotification(title: string, body: string) {
+  const desktop = getDesktopBridge();
+  if (desktop?.notify) {
+    void Promise.resolve(desktop.notify(title, body)).catch(() => {
+      /* ignore desktop notification errors; in-app toast remains visible */
+    });
+    return;
+  }
+  if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+    try {
+      new Notification(title, { body });
+    } catch {
+      /* ignore browser notification errors */
+    }
   }
 }
 
@@ -69,8 +142,8 @@ export function TaskReminders() {
       const now = DateTime.now();
       const from = now.startOf("day").toUTC().toISO()!;
       const to = now.plus({ days: 2 }).endOf("day").toUTC().toISO()!;
-      return api<{ timezone: string; tasks: ReminderItem[] }>(
-        `/workspace/dashboard?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      return api<WorkspaceReminderResponse>(
+        `/workspace?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
       );
     },
     refetchInterval: 30_000,
@@ -78,15 +151,17 @@ export function TaskReminders() {
   });
 
   useEffect(() => {
-    if (!data?.tasks?.length) return;
-    const zone = data.timezone || DateTime.local().zoneName;
+    const tasks = data?.tasks ?? [];
+    const events = data?.events ?? [];
+    if (!tasks.length && !events.length) return;
+    const zone = data?.timezone || DateTime.local().zoneName;
 
     const check = () => {
       const now = DateTime.now().setZone(zone);
       const fired = readFired();
       const newlyTriggered: ActiveToast[] = [];
 
-      for (const task of data.tasks) {
+      for (const task of tasks) {
         if (!task.due_date || !task.reminder) continue;
         const mins = offsetMinutes(task.reminder);
         if (mins === null) continue;
@@ -100,24 +175,69 @@ export function TaskReminders() {
           const key = `${task.id}|${task.due_date}|${task.reminder}`;
           if (fired.has(key)) continue;
           fired.add(key);
+          const timeText = formatDueDisplay(task.due_date);
           newlyTriggered.push({
             key,
+            kind: "task",
             id: task.id,
             projectId: task.project_id,
             projectTitle: task.project_title ?? "",
             title: task.title,
-            dueDate: task.due_date,
-            reminder: task.reminder,
+            timeText,
+            kickerDetail: reminderLabel(task.reminder),
           });
-          if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-            try {
-              new Notification(tr("任务提醒"), {
-                body: `${task.title} · ${formatDueDisplay(task.due_date)}`,
-              });
-            } catch {
-              /* ignore browser notification errors */
-            }
-          }
+          dispatchNativeNotification(tr("任务提醒"), `${task.title} · ${timeText}`);
+        }
+      }
+
+      for (const event of events) {
+        if (event.reminder === "none") continue;
+        const startRaw = event.start_at ?? event.starts_at;
+        if (!startRaw) continue;
+        const startDt = DateTime.fromISO(startRaw, { zone });
+        if (!startDt.isValid) continue;
+
+        const endDt = event.end_at ? DateTime.fromISO(event.end_at, { zone }) : null;
+        if (endDt?.isValid && now.toMillis() > endDt.toMillis()) continue;
+
+        let triggerAt: DateTime | null = null;
+        let maxWindowEndMs = startDt.plus({ minutes: 5 }).toMillis();
+        let reminderKey = event.reminder ?? "upcoming_15m";
+
+        if (event.reminder_at) {
+          const parsedReminderAt = DateTime.fromISO(event.reminder_at, { zone });
+          if (!parsedReminderAt.isValid) continue;
+          triggerAt = parsedReminderAt;
+          maxWindowEndMs = endDt?.isValid ? endDt.toMillis() : parsedReminderAt.plus({ hours: 24 }).toMillis();
+          reminderKey = event.reminder_at;
+        } else if (event.reminder) {
+          const mins = offsetMinutes(event.reminder);
+          if (mins === null) continue;
+          triggerAt = startDt.minus({ minutes: mins });
+          maxWindowEndMs = endDt?.isValid ? endDt.toMillis() : triggerAt.plus({ hours: 24 }).toMillis();
+        } else {
+          // Default upcoming schedule reminder: 15 minutes before start_at.
+          triggerAt = startDt.minus({ minutes: 15 });
+        }
+
+        const nowMs = now.toMillis();
+        const diffMs = nowMs - triggerAt.toMillis();
+        if (diffMs >= 0 && nowMs <= maxWindowEndMs && diffMs <= 24 * 60 * 60 * 1000) {
+          const key = `event|${event.id}|${startRaw}|${reminderKey}`;
+          if (fired.has(key)) continue;
+          fired.add(key);
+          const timeText = startDt.toFormat("MM-dd HH:mm");
+          newlyTriggered.push({
+            key,
+            kind: "event",
+            id: event.id,
+            projectId: event.project_id,
+            projectTitle: event.project_title ?? "",
+            title: event.title,
+            timeText,
+            kickerDetail: eventReminderLabel(event.reminder),
+          });
+          dispatchNativeNotification(tr("日程提醒"), `${event.title} · ${timeText}`);
         }
       }
 
@@ -146,19 +266,23 @@ export function TaskReminders() {
           </div>
           <div className="reminder-toast-body">
             <span className="reminder-toast-kicker">
-              {tr("任务提醒")} · {reminderLabel(toast.reminder)}
+              {toast.kind === "event" ? tr("日程提醒") : tr("任务提醒")} · {toast.kickerDetail}
             </span>
             <strong>{toast.title}</strong>
             <small>
               {toast.projectTitle ? `${toast.projectTitle} · ` : ""}
-              {formatDueDisplay(toast.dueDate)}
+              {toast.timeText}
             </small>
             <Link
-              to={`/projects/${toast.projectId}/tasks/${toast.id}`}
+              to={
+                toast.kind === "event"
+                  ? `/projects/${toast.projectId}/events/${toast.id}`
+                  : `/projects/${toast.projectId}/tasks/${toast.id}`
+              }
               className="reminder-toast-link"
               onClick={() => setToasts((prev) => prev.filter((item) => item.key !== toast.key))}
             >
-              {tr("查看任务")} →
+              {toast.kind === "event" ? tr("查看日程") : tr("查看任务")} →
             </Link>
           </div>
           <button

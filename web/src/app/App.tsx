@@ -22,6 +22,7 @@ import {
   useParams,
   useBlocker,
   useLocation,
+  useSearchParams,
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, abandonCreateIntent, stages, priorities, propertiesOf, type Project, type Task as FullTask, type TaskProperties as Task } from "./api";
@@ -41,10 +42,23 @@ import { Events } from "../features/event/Events";
 import { Pages } from "../features/page/Pages";
 import { SettingsPage } from '../features/settings/Settings';
 import { rememberLocation } from '../features/settings/preferences';
+import { AccessGate } from "../features/auth/AccessUnlock";
+import { CommandPalette } from "../features/command/CommandPalette";
+import { isApplePlatform } from "./desktop";
 export function App() {
+  return (
+    <AccessGate>
+      <AppContent />
+    </AccessGate>
+  );
+}
+function AppContent() {
   const {language} = useI18n();
   const { projectId, taskId, pageId, eventId } = useParams();
   const nav = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const shortcutHint = isApplePlatform() ? "⌘K" : "Ctrl+K";
   const [taskView,setTaskView]=useProjectTaskView(projectId);
   const qc = useQueryClient();
   const [archived, setArchived] = useState(false);
@@ -143,6 +157,14 @@ export function App() {
     setNewStage("todo"); initialNewStage.current="todo";
     setCreateOpen(false);
   }, [path]);
+  useEffect(() => {
+    if (projectId && path === `/projects/${projectId}/tasks` && searchParams.get("create") === "1" && !current.data?.archived_at) {
+      openCreate();
+      const next = new URLSearchParams(searchParams);
+      next.delete("create");
+      setSearchParams(next, { replace: true });
+    }
+  }, [projectId, path, searchParams, setSearchParams, current.data?.archived_at]);
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
       if (document.querySelector('[data-dirty="true"]')) {
@@ -318,16 +340,35 @@ export function App() {
           .map((c) => row(c, true))}
     </div>
   );
+  const handleQuickCreateTask = (targetProjectId: string) => {
+    if (projectId === targetProjectId && path !== "/settings" && !readOnly) {
+      openCreate();
+    } else {
+      nav(`/projects/${targetProjectId}/tasks?create=1`);
+    }
+  };
   if (path === '/settings') {
     const closeSettings = () => {
       if (window.history.state && typeof window.history.state.idx === 'number' && window.history.state.idx > 0) nav(-1);
       else nav('/');
     };
-    return <SettingsPage onClose={closeSettings} />;
+    return (
+      <>
+        <SettingsPage onClose={closeSettings} />
+        <CommandPalette
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+          projects={navigationProjects}
+          currentProject={p}
+          onCreateTask={handleQuickCreateTask}
+        />
+      </>
+    );
   }
   return (
     <div className="shell">
       <aside className="sidebar" aria-hidden={taskId||pageId||eventId?true:undefined} inert={!!(taskId||pageId||eventId)}>
+        <div className="desktop-drag-strip" aria-hidden="true" />
         <Link to="/" className="brand">
           <img className="brand-mark" src="/icon.svg" alt="" width="32" height="32" />
           <span>
@@ -405,24 +446,36 @@ export function App() {
           </nav>
           {projectId && (overview || overviewBackground) && p?.description && <p className="overview-description">{p.description}</p>}
           </div>
-          <form
-            className="topbar-search"
-            role="search"
-            onSubmit={event => {
-              event.preventDefault();
-              const trimmed = topbarSearch.trim();
-              nav(trimmed ? "/search?q=" + encodeURIComponent(trimmed) : "/search");
-            }}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input
-              type="search"
-              value={topbarSearch}
-              onChange={event => setTopbarSearch(event.target.value)}
-              placeholder={tr("搜索")}
-              aria-label={tr("搜索")}
-            />
-          </form>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="command-trigger"
+              aria-label={tr("打开命令面板")}
+              title={tr("打开命令面板")}
+              onClick={() => setPaletteOpen(true)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <kbd>{shortcutHint}</kbd>
+            </button>
+            <form
+              className="topbar-search"
+              role="search"
+              onSubmit={event => {
+                event.preventDefault();
+                const trimmed = topbarSearch.trim();
+                nav(trimmed ? "/search?q=" + encodeURIComponent(trimmed) : "/search");
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input
+                type="search"
+                value={topbarSearch}
+                onChange={event => setTopbarSearch(event.target.value)}
+                placeholder={tr("搜索")}
+                aria-label={tr("搜索")}
+              />
+            </form>
+          </div>
         </div>
         {!projectId ? (
           <>
@@ -676,6 +729,13 @@ export function App() {
         />
       )}
       <TaskReminders />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        projects={navigationProjects}
+        currentProject={p}
+        onCreateTask={handleQuickCreateTask}
+      />
     </div>
   );
 }
