@@ -321,3 +321,56 @@ func TestExportExcludesNotificationSettingsAndImportPreservesLocalSettings(t *te
 		t.Fatalf("local notification_settings overwritten: host=%q pw=%q", host, pw)
 	}
 }
+
+func TestExportExcludesAutoBackupSettingsAndImportPreservesLocalSettings(t *testing.T) {
+	ctx := context.Background()
+	srcDir := t.TempDir()
+	srcDB, err := database.Open(ctx, filepath.Join(srcDir, "src.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srcDB.Close()
+	for _, stmt := range []string{
+		"INSERT INTO projects(id,title,created_at,updated_at) VALUES('p1','项目',1,2)",
+		"INSERT INTO auto_backup_settings(id,enabled,keep_count,last_run_at,updated_at) VALUES(1,1,14,123456,123456)",
+	} {
+		if _, err = srcDB.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path, err := New(srcDB, srcDir).Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(path)
+
+	rawZip, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(rawZip, []byte("auto_backup_settings")) {
+		t.Fatal("export archive leaked auto_backup_settings")
+	}
+
+	// Target DB already has its own local auto_backup_settings; import must succeed and preserve them.
+	dstDir := t.TempDir()
+	dstDB, err := database.Open(ctx, filepath.Join(dstDir, "dst.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dstDB.Close()
+	if _, err = dstDB.Exec("INSERT INTO auto_backup_settings(id,enabled,keep_count,last_run_at,updated_at) VALUES(1,1,5,999,999)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = New(dstDB, dstDir).Import(ctx, bytes.NewReader(rawZip), int64(len(rawZip))); err != nil {
+		t.Fatalf("import failed when local auto_backup_settings existed: %v", err)
+	}
+	var enabled, keepCount int
+	if err = dstDB.QueryRow("SELECT enabled, keep_count FROM auto_backup_settings WHERE id=1").Scan(&enabled, &keepCount); err != nil {
+		t.Fatal(err)
+	}
+	if enabled != 1 || keepCount != 5 {
+		t.Fatalf("local auto_backup_settings overwritten: enabled=%d keep_count=%d", enabled, keepCount)
+	}
+}

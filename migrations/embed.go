@@ -34,3 +34,6 @@ var TaskReminder string
 
 //go:embed 012_notifications.sql
 var Notifications string
+
+//go:embed 013_auto_backups.sql
+var AutoBackups string

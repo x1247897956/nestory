@@ -56,6 +56,7 @@ func newWithFactory(db *sql.DB, c config.Config, factory notify.SenderFactory, n
 	registerAuth(mux, c)
 	registerNotifications(mux, c, settingsStore, factory, now)
 	registerTransfer(mux, db, c)
+	registerBackups(mux, db, c, now)
 	registerProjects(mux, p)
 	registerTasks(mux, t)
 	registerPages(mux, pg)

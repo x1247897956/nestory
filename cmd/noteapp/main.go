@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"noteapp/internal/app"
+	"noteapp/internal/backup"
 	"noteapp/internal/notify"
 	"noteapp/internal/platform/config"
 	"noteapp/internal/platform/database"
@@ -55,6 +56,12 @@ func run() error {
 	go func() {
 		defer notifyWG.Done()
 		scheduler.Run(notifyCtx)
+	}()
+	backupScheduler := backup.NewScheduler(backup.New(db, c.DataDir, time.Now), backup.DefaultTick, backup.DefaultInterval)
+	notifyWG.Add(1)
+	go func() {
+		defer notifyWG.Done()
+		backupScheduler.Run(notifyCtx)
 	}()
 	done := make(chan error, 1)
 	go func() { slog.Info("listening", "addr", c.Addr); done <- srv.ListenAndServe() }()
