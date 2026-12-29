@@ -2321,3 +2321,64 @@ section.object-property-section .due-picker-reminder-row select.due-reminder-sel
   background: var(--ui-bg-hover);
   color: var(--ui-ink);
 }
+
+/* ==========================================================================
+   macOS Immersive Titlebar (strictly scoped to desktop macOS windows)
+   ========================================================================== */
+
+.desktop-drag-strip {
+  display: none;
+}
+
+html[data-desktop-platform="macos"] .desktop-drag-strip {
+  display: block;
+  height: 28px;
+  margin: -18px -12px 10px;
+  padding-left: 76px;
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+html[data-desktop-platform="macos"] .topbar,
+html[data-desktop-platform="macos"] .topbar.project-overview-topbar {
+  -webkit-app-region: drag;
+}
+
+html[data-desktop-platform="macos"] .settings-stage {
+  padding-top: 44px;
+  -webkit-app-region: drag;
+}
+
+html[data-desktop-platform="macos"] .settings-window {
+  -webkit-app-region: no-drag;
+}
+
+html[data-desktop-platform="macos"] .settings-panel-header {
+  -webkit-app-region: drag;
+}
+
+html[data-desktop-platform="macos"] .access-unlock-stage {
+  padding-top: 44px;
+  -webkit-app-region: drag;
+}
+
+html[data-desktop-platform="macos"] .access-unlock-card {
+  -webkit-app-region: no-drag;
+}
+
+html[data-desktop-platform="macos"] button,
+html[data-desktop-platform="macos"] a,
+html[data-desktop-platform="macos"] input,
+html[data-desktop-platform="macos"] select,
+html[data-desktop-platform="macos"] textarea,
+html[data-desktop-platform="macos"] [role="button"] {
+  -webkit-app-region: no-drag;
+}
+
+@media (max-width: 720px) {
+  html[data-desktop-platform="macos"] .topbar,
+  html[data-desktop-platform="macos"] .topbar.project-overview-topbar {
+    padding-left: 84px;
+  }
+}

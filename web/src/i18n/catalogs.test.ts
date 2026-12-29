@@ -30,3 +30,16 @@ it('provides English translations for email notification settings and event remi
   expect(t(key),key).not.toMatch(/[\u3400-\u9fff]/);
  }
 });
+it('provides English translations for access unlock, command palette, auto-backup, desktop mode, and event reminders',()=>{
+ setLanguage('en');
+ for(const key of [
+  '解锁 Nestory','访问密钥','解锁工作空间','访问密钥无效','切换到本机离线模式',
+  '打开命令面板','命令面板','搜索结果','快速新建','快速跳转','新建任务','新建笔记','新建日程',
+  '自动定时备份','启用自动定时备份','保留份数','立即创建快照','打开备份文件夹','历史快照',
+  '桌面连接','本机离线模式','远程 Nestory 服务器','打开数据文件夹','测试连接','保存并切换',
+  '日程提醒','即将开始',
+ ]){
+  expect(englishMessages[key],key).toBeTruthy();
+  expect(t(key),key).not.toMatch(/[\u3400-\u9fff]/);
+ }
+});
