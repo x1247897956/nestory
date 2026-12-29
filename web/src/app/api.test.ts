@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { abandonCreateIntent, api } from "./api";
+import { abandonCreateIntent, api, onUnauthorized } from "./api";
 const reply = (ok = true, status = 200) => ({ ok, status, json: async () => ({ id: "created" }) });
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -111,4 +111,45 @@ it("recovers only matching durable create input owned by the current tab across 
  expect(JSON.parse(fetcher.mock.calls[1][1].body).request_id).toBe(JSON.parse(fetcher.mock.calls[0][1].body).request_id);
  vi.stubGlobal('sessionStorage',memoryStorage());window.name='';
  expect(fresh.recoverCreateInput(path,()=>true)).toBeUndefined();
+});
+
+it("keeps create intent on 401, handles non-JSON error bodies safely, and notifies unauthorized listeners for non-auth routes", async () => {
+  const listener = vi.fn();
+  const unsub = onUnauthorized(listener);
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => {
+        throw new SyntaxError("Unexpected token <");
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { message: "访问密钥无效" } }),
+    })
+    .mockResolvedValueOnce(reply());
+  vi.stubGlobal("fetch", fetcher);
+
+  await expect(api("/projects", "POST", { title: "locked" })).rejects.toMatchObject({
+    status: 401,
+    message: "请求失败",
+  });
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  // /auth/* 401 does NOT fire unauthorized listener
+  await expect(api("/auth/session", "POST", { token: "bad" })).rejects.toMatchObject({
+    status: 401,
+    message: "访问密钥无效",
+  });
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  // Retrying create after 401 keeps the same request_id
+  await api("/projects", "POST", { title: "locked" });
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).request_id).toBe(
+    JSON.parse(fetcher.mock.calls[0][1].body).request_id,
+  );
+  unsub();
 });

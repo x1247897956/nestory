@@ -54,6 +54,22 @@ export class ApiError extends Error {
     super(message);
   }
 }
+const unauthorizedListeners = new Set<() => void>();
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+export function notifyUnauthorized(): void {
+  for (const listener of unauthorizedListeners) {
+    try {
+      listener();
+    } catch {
+      /* ignore listener errors */
+    }
+  }
+}
 // One durable record per canonical intent avoids overwriting unrelated retries.
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
@@ -119,15 +135,35 @@ export async function api<T>(
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(intent?.body ?? body),
   });
-  const data = await res.json();
-  if (intent && (res.ok || (res.status >= 400 && res.status < 500 && ![408, 429].includes(res.status)))) {
+  let data: Record<string, unknown> | undefined;
+  if (res.status !== 204) {
+    if (res.ok) {
+      data = await res.json();
+    } else {
+      try {
+        const readable = !res.bodyUsed && typeof res.clone === "function" ? res.clone() : res;
+        const parsed = await readable.json();
+        data = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+      } catch {
+        data = {};
+      }
+    }
+  }
+  if (intent && (res.ok || (res.status >= 400 && res.status < 500 && ![401, 408, 429].includes(res.status)))) {
     try {
       if (window.localStorage.getItem(intent.key) === intent.id) window.localStorage.removeItem(intent.key);
     } catch {
       throw new Error("请求已返回，但无法清理恢复信息；请恢复浏览器存储后重试。");
     }
   }
-  if (!res.ok)
-    throw new ApiError(res.status, data.error?.message ?? "请求失败");
+  if (res.status === 401 && !path.startsWith("/auth/")) {
+    notifyUnauthorized();
+  }
+  if (!res.ok) {
+    const errorObj = data && typeof data.error === "object" && data.error !== null
+      ? (data.error as { message?: unknown })
+      : undefined;
+    throw new ApiError(res.status, typeof errorObj?.message === "string" ? errorObj.message : "请求失败");
+  }
   return data as T;
 }

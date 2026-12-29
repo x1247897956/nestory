@@ -103,6 +103,8 @@ export const serverMessages: Messages = {
   "正文超过 2 MiB，请缩减内容或拆分为多篇笔记；草稿未丢弃": "The body exceeds 2 MiB. Reduce the content or split it into multiple notes. Your draft has been preserved.",
   "请求已返回，但无法清理恢复信息；请恢复浏览器存储后重试。": "The request has returned, but recovery information could not be cleared. Restore browser storage access and try again.",
   "请求失败": "The request failed.",
+  "访问密钥无效": "Invalid access token.",
+  "需要访问密钥": "Access token required.",
   "本地草稿保存失败；请保留此页面并复制内容后重试": "Could not save the local draft. Keep this page open and copy your content before trying again.",
   "检测到服务器更新或其他页面的未保存草稿，请复制内容或重新加载后处理冲突": "Server updates or unsaved drafts in another tab were detected. Copy your content or reload before resolving the conflict.",
   "浏览器不允许保存偏好；本次调整仍然有效，刷新后可能丢失。": "The browser does not allow preferences to be saved. These changes still apply, but may be lost after a refresh.",
