@@ -22,3 +22,33 @@ it('keeps Chinese source errors intact and uses a clear English fallback for unk
  expect(translateError('Network request failed')).toBe('Network request failed');
  expect(t('请先恢复仍在回收站的父对象，所需批次：{batch}',{batch:'项目-123'})).toBe('Restore the parent object from the trash first. Required batch: 项目-123');
 });
+it('translates desktop gateway and remote connection test errors to independent English messages',()=>{
+ setLanguage('en');
+ const fallback='The operation could not be completed. Please check your input and try again.';
+ const cases:[string,string][]=[
+  ['无法连接到远程 Nestory 服务器，请检查地址与网络','Could not connect to the remote Nestory server. Check the URL and network.'],
+  ['远程服务器返回的鉴权状态无效','The remote server returned an invalid authentication status.'],
+  ['远程服务器需要有效的访问密钥','The remote server requires a valid access token.'],
+  ['远程服务器返回异常状态码 502','The remote server returned unexpected status code 502.'],
+  ['无法读取远程 Nestory 配置','Could not load remote Nestory configuration.'],
+  ['访问密钥无效或已过期','Invalid or expired access token.'],
+  ['远程服务器配置接口返回异常状态码 503','The remote server configuration endpoint returned unexpected status code 503.'],
+  ['目标地址不是有效的 Nestory 服务器','The target URL is not a valid Nestory server.'],
+  ['请填写远程服务器地址','Remote server URL is required.'],
+  ['远程服务器地址必须为有效的 http:// 或 https:// URL','Remote server URL must be a valid http:// or https:// URL.'],
+  ['远程服务器主机名无效','Invalid remote server hostname.'],
+  ['连接模式必须为 local 或 remote','Connection mode must be local or remote.'],
+  ['桌面网关已关闭','The desktop gateway is closed.'],
+  ['后端服务未就绪','The backend service is not ready.'],
+  ['无法连接到远程 Nestory 服务器','Could not connect to the remote Nestory server.'],
+ ];
+ const outputs=new Set<string>();
+ for(const [source,expected] of cases){
+  const actual=translateError(source);
+  expect(actual,source).toBe(expected);
+  expect(actual,source).not.toBe(fallback);
+  expect(actual,source).not.toMatch(/[\u3400-\u9fff]/);
+  outputs.add(actual);
+ }
+ expect(outputs.size).toBe(cases.length);
+});

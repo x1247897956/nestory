@@ -43,3 +43,33 @@ it('provides English translations for access unlock, command palette, auto-backu
   expect(t(key),key).not.toMatch(/[\u3400-\u9fff]/);
  }
 });
+it('provides independent English translations for desktop gateway and remote connection test errors',()=>{
+ setLanguage('en');
+ const fallback='The operation could not be completed. Please check your input and try again.';
+ const keys=[
+  '无法连接到远程 Nestory 服务器，请检查地址与网络',
+  '远程服务器返回的鉴权状态无效',
+  '远程服务器需要有效的访问密钥',
+  '远程服务器返回异常状态码 {status}',
+  '无法读取远程 Nestory 配置',
+  '访问密钥无效或已过期',
+  '远程服务器配置接口返回异常状态码 {status}',
+  '目标地址不是有效的 Nestory 服务器',
+  '请填写远程服务器地址',
+  '远程服务器地址必须为有效的 http:// 或 https:// URL',
+  '远程服务器主机名无效',
+  '连接模式必须为 local 或 remote',
+  '桌面网关已关闭',
+  '后端服务未就绪',
+  '无法连接到远程 Nestory 服务器',
+ ];
+ const rendered=new Set<string>();
+ for(const key of keys){
+  expect(englishMessages[key],key).toBeTruthy();
+  const value=t(key,{status:502});
+  expect(value,key).not.toMatch(/[\u3400-\u9fff]/);
+  expect(value,key).not.toBe(fallback);
+  rendered.add(value);
+ }
+ expect(rendered.size).toBe(keys.length);
+});

@@ -1,7 +1,7 @@
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {afterEach, beforeEach, expect, it} from 'vitest';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
-import {SettingsPage, type NotificationSettings} from './Settings';
+import {SettingsPage, type DesktopConnection, type NotificationSettings} from './Settings';
 import {defaultSettings, readSettings, resetPreferences} from './preferences';
 
 const defaultNotificationSettings: NotificationSettings = {
@@ -18,10 +18,13 @@ const defaultNotificationSettings: NotificationSettings = {
  updated_at: 0,
 };
 
-function show(notifications?: Partial<NotificationSettings>) {
+function show(notifications?: Partial<NotificationSettings>, opts?: {desktop?: boolean; connection?: DesktopConnection}) {
  const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
- client.setQueryData(['config'],{timezone:'UTC',version:'test'});
+ client.setQueryData(['config'],{timezone:'UTC',version:'test',...(opts?.desktop?{desktop:true}:{})});
  client.setQueryData(['notifications-settings'],{...defaultNotificationSettings,...notifications});
+ if(opts?.connection){
+  client.setQueryData(['desktop-connection'],opts.connection);
+ }
  render(<QueryClientProvider client={client}><SettingsPage/></QueryClientProvider>);
 }
 function preferencesFile(settings:Record<string,unknown>) {
@@ -29,8 +32,8 @@ function preferencesFile(settings:Record<string,unknown>) {
  Object.defineProperty(file,'text',{value:async()=>JSON.stringify({format:'nestory-preferences',version:1,settings})});
  return file;
 }
-beforeEach(()=>resetPreferences());
-afterEach(()=>resetPreferences());
+beforeEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();resetPreferences();});
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();resetPreferences();});
 it('switches labels immediately, persists language, and opens matching English guides',()=>{
  show();
  fireEvent.change(screen.getByLabelText('语言'),{target:{value:'en'}});
@@ -104,4 +107,71 @@ it('renders configured email notification settings with saved password hint in E
  expect(screen.getByLabelText(/Password \/ App password/)).toHaveAttribute('placeholder','Saved; leave blank to keep unchanged');
  expect(screen.getByRole('button',{name:'Clear password'})).toBeVisible();
  expect(screen.getByRole('button',{name:'Send test email'})).toBeEnabled();
+});
+
+it('renders independent English error messages for desktop remote connection tests', async () => {
+ const fallback = 'The operation could not be completed. Please check your input and try again.';
+ const serverErrors = [
+  {
+   status: 401,
+   code: 'unauthorized',
+   message: '远程服务器需要有效的访问密钥',
+   expected: 'The remote server requires a valid access token.',
+  },
+  {
+   status: 502,
+   code: 'upstream_error',
+   message: '无法连接到远程 Nestory 服务器，请检查地址与网络',
+   expected: 'Could not connect to the remote Nestory server. Check the URL and network.',
+  },
+  {
+   status: 502,
+   code: 'upstream_error',
+   message: '远程服务器返回异常状态码 502',
+   expected: 'The remote server returned unexpected status code 502.',
+  },
+  {
+   status: 502,
+   code: 'upstream_error',
+   message: '远程服务器配置接口返回异常状态码 503',
+   expected: 'The remote server configuration endpoint returned unexpected status code 503.',
+  },
+ ];
+ let attempt = 0;
+ const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+  if (url === '/api/v1/desktop/connection/test' && init?.method === 'POST') {
+   const current = serverErrors[attempt++];
+   return Promise.resolve(
+    new Response(
+     JSON.stringify({error: {code: current.code, message: current.message}}),
+     {status: current.status, headers: {'Content-Type': 'application/json'}},
+    ),
+   );
+  }
+  return Promise.resolve(new Response(JSON.stringify({}), {status: 200}));
+ });
+ vi.stubGlobal('fetch', fetchMock);
+
+ show(undefined, {
+  desktop: true,
+  connection: {
+   mode: 'remote',
+   data_dir: '/Users/test/Library/Application Support/Nestory',
+   backups_dir: '/Users/test/Library/Application Support/Nestory/backups',
+   remote_url: 'https://remote.nestory.example',
+   has_token: true,
+  },
+ });
+
+ fireEvent.change(screen.getByLabelText('语言'), {target: {value: 'en'}});
+ fireEvent.click(screen.getByRole('button', {name: 'Desktop connection'}));
+ expect(screen.getByRole('heading', {level: 1, name: 'Desktop connection'})).toBeVisible();
+
+ for (const item of serverErrors) {
+  fireEvent.click(screen.getByRole('button', {name: 'Test connection'}));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(item.expected));
+  const alertText = screen.getByRole('alert').textContent ?? '';
+  expect(alertText).not.toBe(fallback);
+  expect(alertText).not.toMatch(/[\u3400-\u9fff]/);
+ }
 });
