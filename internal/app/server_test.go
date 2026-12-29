@@ -1,12 +1,17 @@
 package app_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"noteapp/internal/app"
 	"noteapp/internal/platform/buildinfo"
+	"noteapp/internal/platform/config"
+	"noteapp/internal/platform/database"
 )
 
 func TestConfigReportsBuildVersion(t *testing.T) {
@@ -28,7 +33,27 @@ func TestConfigReportsBuildVersion(t *testing.T) {
 			if got["version"] != tc.version {
 				t.Fatalf("version = %v, want %q", got["version"], tc.version)
 			}
+			if got["desktop"] != false {
+				t.Fatalf("desktop = %v, want false", got["desktop"])
+			}
 		})
+	}
+}
+
+func TestConfigReportsDesktopFlag(t *testing.T) {
+	db, err := database.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := app.New(db, config.Config{
+		Timezone:     "Asia/Shanghai",
+		Desktop:      true,
+		AllowedHosts: []string{"example.com", "localhost", "127.0.0.1", "::1"},
+	})
+	got := req(t, h, "GET", "/config", nil, 200)
+	if got["desktop"] != true {
+		t.Fatalf("desktop = %v, want true", got["desktop"])
 	}
 }
 

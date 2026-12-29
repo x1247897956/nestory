@@ -16,6 +16,8 @@ type Config struct {
 	DataDir      string
 	Timezone     string
 	DevOrigin    string
+	AccessToken  string
+	Desktop      bool
 	AllowedHosts []string
 	SMTP         SMTP
 }
@@ -38,7 +40,13 @@ func (s SMTP) Enabled() bool {
 }
 
 func Load() (Config, error) {
-	c := Config{Addr: env("APP_ADDR", "127.0.0.1:8080"), DataDir: env("APP_DATA_DIR", "./data"), Timezone: env("APP_TIMEZONE", "Asia/Shanghai"), DevOrigin: os.Getenv("APP_DEV_ORIGIN")}
+	c := Config{
+		Addr:        env("APP_ADDR", "127.0.0.1:8080"),
+		DataDir:     env("APP_DATA_DIR", "./data"),
+		Timezone:    env("APP_TIMEZONE", "Asia/Shanghai"),
+		DevOrigin:   os.Getenv("APP_DEV_ORIGIN"),
+		AccessToken: strings.TrimSpace(os.Getenv("APP_ACCESS_TOKEN")),
+	}
 	var err error
 	c.AllowedHosts, err = ParseAllowedHosts(env("APP_ALLOWED_HOSTS", "localhost,127.0.0.1,::1"))
 	if err != nil {

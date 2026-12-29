@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nestory</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f8f9fb;
+        color: #1f2937;
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          background: #14161a;
+          color: #e5e7eb;
+        }
+      }
+      .shell {
+        text-align: center;
+        padding: 24px;
+        max-width: 440px;
+      }
+      .title {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      .status {
+        font-size: 13px;
+        opacity: 0.72;
+        margin: 0;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <h1 class="title">Nestory</h1>
+      <p id="boot-status" class="status">Starting local workspace gateway…</p>
+    </main>
+  </body>
+</html>

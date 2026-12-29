@@ -29,6 +29,12 @@ playwright-report/
 __pycache__/
 *.py[cod]
 
+# Desktop (Tauri) build artifacts and staged sidecar/resources.
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+/desktop/src-tauri/binaries/
+/desktop/src-tauri/resources/
+
 # Generated execution records and superseded design work.
 /docs/evidence/
 /docs/reviews/

@@ -53,8 +53,10 @@ func newWithFactory(db *sql.DB, c config.Config, factory notify.SenderFactory, n
 	mux.HandleFunc("POST /api/v1/projects/{id}/assets", assets.UploadHTTP)
 	mux.HandleFunc("GET /api/v1/assets/{id}", assets.Download)
 	registerStatus(mux, db, c, settingsStore)
+	registerAuth(mux, c)
 	registerNotifications(mux, c, settingsStore, factory, now)
 	registerTransfer(mux, db, c)
+	registerBackups(mux, db, c, now)
 	registerProjects(mux, p)
 	registerTasks(mux, t)
 	registerPages(mux, pg)
@@ -84,7 +86,7 @@ func newWithFactory(db *sql.DB, c config.Config, factory notify.SenderFactory, n
 		return v.Fields, e
 	}))
 	registerAPIFallback(mux)
-	return protectRequests(httpx.CompressJSON(mux), c)
+	return protectRequests(requireAccessToken(httpx.CompressJSON(mux), c.AccessToken), c)
 }
 func respond(w http.ResponseWriter, status int, v any, err error) {
 	if err != nil {

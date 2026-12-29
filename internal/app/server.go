@@ -31,7 +31,7 @@ func registerStatus(mux *http.ServeMux, db *sql.DB, c config.Config, store *noti
 				recipients = append(recipients, notify.MaskAddress(to))
 			}
 		}
-		httpx.JSON(w, 200, map[string]any{"timezone": c.Timezone, "stages": taskmeta.Stages(), "priorities": taskmeta.Priorities(), "version": buildinfo.Version, "transfer_limit": transfer.MaxArchiveBytes,
+		httpx.JSON(w, 200, map[string]any{"timezone": c.Timezone, "stages": taskmeta.Stages(), "priorities": taskmeta.Priorities(), "version": buildinfo.Version, "transfer_limit": transfer.MaxArchiveBytes, "desktop": c.Desktop,
 			"notifications": map[string]any{"enabled": enabled, "recipients": recipients}})
 	})
 }
