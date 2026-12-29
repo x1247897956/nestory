@@ -215,3 +215,73 @@ it("shows desktop connection mode when desktop: true, tests remote connection, s
   );
   expect(clearSpy).toHaveBeenCalled();
 });
+
+it("sends clear_token when testing connection after clearing saved token, and handles cancel-clear or entering a new token", async () => {
+  const testBodies: Record<string, unknown>[] = [];
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/v1/desktop/connection/test" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      testBodies.push(body);
+      if (body.clear_token === true) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: { code: "unauthorized", message: "远程服务器需要有效的访问密钥" },
+            }),
+            { status: 401, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true, version: "v1.4.2" }), { status: 200 }),
+      );
+    }
+    return Promise.resolve(new Response(JSON.stringify(sampleConnection), { status: 200 }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  renderSettings({
+    desktop: true,
+    connection: { ...sampleConnection, mode: "remote", has_token: true },
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "桌面连接" }));
+
+  // Initial successful test before clearing token
+  fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+  await waitFor(() => expect(screen.getByText("连接成功，远程版本：v1.4.2")).toBeVisible());
+  expect(testBodies[0]).toEqual({ remote_url: "https://remote.nestory.example" });
+
+  // Click Clear token: stale test status should be cleared immediately
+  fireEvent.click(screen.getByRole("button", { name: "清除密钥" }));
+  expect(screen.queryByText("连接成功，远程版本：v1.4.2")).not.toBeInTheDocument();
+
+  // Test connection before saving: must send clear_token: true without token and show 401 error
+  fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("远程服务器需要有效的访问密钥"));
+  expect(testBodies[1]).toEqual({
+    remote_url: "https://remote.nestory.example",
+    clear_token: true,
+  });
+  expect(testBodies[1]).not.toHaveProperty("token");
+
+  // Click Cancel clear: stale error should be cleared, and testing again must omit clear_token
+  fireEvent.click(screen.getByRole("button", { name: "取消清除" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+  await waitFor(() => expect(screen.getByText("连接成功，远程版本：v1.4.2")).toBeVisible());
+  expect(testBodies[2]).toEqual({ remote_url: "https://remote.nestory.example" });
+  expect(testBodies[2]).not.toHaveProperty("clear_token");
+
+  // Click Clear token, then type a new token: must send token without clear_token
+  fireEvent.click(screen.getByRole("button", { name: "清除密钥" }));
+  expect(screen.queryByText("连接成功，远程版本：v1.4.2")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/访问密钥/), { target: { value: "  new-secret-token  " } });
+  fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
+  await waitFor(() => expect(screen.getByText("连接成功，远程版本：v1.4.2")).toBeVisible());
+  expect(testBodies[3]).toEqual({
+    remote_url: "https://remote.nestory.example",
+    token: "new-secret-token",
+  });
+  expect(testBodies[3]).not.toHaveProperty("clear_token");
+});
