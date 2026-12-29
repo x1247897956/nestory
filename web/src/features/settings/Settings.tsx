@@ -1,13 +1,17 @@
 import {t, useI18n, translateError} from "../../i18n";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../../app/api';
+import { api, notifyUnauthorized } from '../../app/api';
+import { getDesktopBridge, isDesktopBridgeAvailable } from '../../app/desktop';
 import { defaultSettings, normalizeSettings, readSettings, resetPreferences, saveSettings, updateSettings, useSettings, useSettingsStorageError, type Settings } from './preferences';
 import './settings.css';
 
-type GroupId = 'general' | 'appearance' | 'calendar' | 'editor' | 'notifications' | 'data' | 'about';
+type GroupId = 'general' | 'appearance' | 'calendar' | 'editor' | 'notifications' | 'data' | 'desktop' | 'about';
 
-const navSections: readonly { title: string; items: readonly { id: GroupId; label: string; keywords: string }[] }[] = [
+type NavItem = { id: GroupId; label: string; keywords: string };
+type NavSection = { title: string; items: readonly NavItem[] };
+
+const baseNavSections: readonly NavSection[] = [
  {
   title: '偏好设置',
   items: [
@@ -22,6 +26,7 @@ const navSections: readonly { title: string; items: readonly { id: GroupId; labe
   title: '工作空间管理',
   items: [
    { id: 'data', label: '数据与维护', keywords: '导出 恢复 备份 重置 迁移 data backup export import reset' },
+   { id: 'desktop', label: '桌面连接', keywords: '桌面 本地 远程 服务器 离线 连接 desktop local remote server connection' },
    { id: 'about', label: '关于', keywords: '版本 许可 开源 about version license' },
   ],
  },
@@ -33,7 +38,8 @@ const groupDescriptions: Record<GroupId, string> = {
  calendar: '统一配置日历起始日、时间格式与默认日程时长。',
  editor: '定制专注写作的正文字号、栏宽与拼写辅助。',
  notifications: '通过邮件接收任务到期和日程提醒。',
- data: '导出或恢复工作空间数据，以及管理个人偏好备份。',
+ data: '导出或恢复工作空间数据，以及管理自动备份与个人偏好。',
+ desktop: '在本机离线存储与远程自部署 Nestory 服务器之间切换。',
  about: '让想法、行动和时间，在同一个项目里相遇。',
 };
 
@@ -55,6 +61,8 @@ function GroupIcon({ id }: { id: GroupId }) {
    return <svg {...props}><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>;
   case 'data':
    return <svg {...props}><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>;
+  case 'desktop':
+   return <svg {...props}><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>;
   case 'about':
    return <svg {...props}><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>;
  }
@@ -62,7 +70,7 @@ function GroupIcon({ id }: { id: GroupId }) {
 
 function initialGroup(): GroupId {
  const raw = typeof window !== 'undefined' ? window.location.hash.replace(/^#settings-/, '') : '';
- if (raw === 'general' || raw === 'appearance' || raw === 'calendar' || raw === 'editor' || raw === 'notifications' || raw === 'data' || raw === 'about') return raw;
+ if (raw === 'general' || raw === 'appearance' || raw === 'calendar' || raw === 'editor' || raw === 'notifications' || raw === 'data' || raw === 'desktop' || raw === 'about') return raw;
  return 'general';
 }
 
@@ -121,6 +129,7 @@ function WorkspaceTransfer() {
   setBusy(action);setError('');setStatus('');
   try {
    const response=await fetch('/api/v1/transfer/'+action,{method:action==='export'?'GET':'POST',...(action==='import'?{body:file,headers:{'Content-Type':'application/zip'}}:{})});
+   if(response.status===401)notifyUnauthorized();
    if(!response.ok)await failure(response);
    if(action==='export'){
     download(await response.blob(),`nestory-workspace-${new Date().toISOString().slice(0,10)}.zip`);
@@ -146,6 +155,448 @@ function WorkspaceTransfer() {
   {busy && <p role="status" className="settings-feedback">{busy==='export'?t("正在打包数据和附件，请稍候。"):t("正在校验备份并恢复，请保持页面打开。")}</p>}
   {status && <p role="status" className="settings-feedback">{t(status)}</p>}
   {error && <p role="alert" className="settings-error">{translateError(error)}</p>}
+ </div>;
+}
+
+export type AutoBackupItem = {
+ name: string;
+ size: number;
+ created_at: number;
+};
+
+export type AutoBackupsResponse = {
+ enabled: boolean;
+ keep_count: number;
+ backups_dir: string;
+ items: AutoBackupItem[];
+};
+
+function formatFileSize(bytes: number): string {
+ if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+ if (bytes < 1024) return `${bytes} B`;
+ if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+ if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+ return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function AutoBackups() {
+ const { language } = useI18n();
+ const queryClient = useQueryClient();
+ const desktop = getDesktopBridge();
+ const backupsQuery = useQuery({
+  queryKey: ['backups'],
+  queryFn: () => api<AutoBackupsResponse>('/backups'),
+ });
+ const [enabled, setEnabled] = useState(false);
+ const [keepCount, setKeepCount] = useState('7');
+ const [saving, setSaving] = useState(false);
+ const [running, setRunning] = useState(false);
+ const [status, setStatus] = useState('');
+ const [error, setError] = useState('');
+
+ useEffect(() => {
+  if (!backupsQuery.data) return;
+  setEnabled(!!backupsQuery.data.enabled);
+  setKeepCount(String(backupsQuery.data.keep_count || 7));
+ }, [backupsQuery.data]);
+
+ const persistSettings = async (nextEnabled: boolean, rawKeepCount: string) => {
+  if (saving) return;
+  const parsed = Number(rawKeepCount.trim() === '' ? 7 : rawKeepCount);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 30) {
+   setError('保留份数必须为 1–30 之间的整数。');
+   return;
+  }
+  setSaving(true);
+  setError('');
+  setStatus('');
+  try {
+   const saved = await api<AutoBackupsResponse>('/backups/settings', 'PUT', {
+    enabled: nextEnabled,
+    keep_count: parsed,
+   });
+   queryClient.setQueryData(['backups'], saved);
+   setEnabled(!!saved.enabled);
+   setKeepCount(String(saved.keep_count || parsed));
+   setStatus('自动备份设置已保存。');
+  } catch (e) {
+   setError((e as Error).message || '操作失败，请检查连接后重试。');
+  } finally {
+   setSaving(false);
+  }
+ };
+
+ const runSnapshot = async () => {
+  if (running) return;
+  setRunning(true);
+  setError('');
+  setStatus('');
+  try {
+   const updated = await api<AutoBackupsResponse>('/backups/run', 'POST');
+   queryClient.setQueryData(['backups'], updated);
+   setStatus('快照备份已创建。');
+  } catch (e) {
+   setError((e as Error).message || '操作失败，请检查连接后重试。');
+  } finally {
+   setRunning(false);
+  }
+ };
+
+ const openBackupsDir = async () => {
+  if (!desktop) return;
+  setError('');
+  try {
+   await desktop.openDir('backups');
+  } catch (e) {
+   setError((e as Error).message || '无法打开备份文件夹。');
+  }
+ };
+
+ const items = backupsQuery.data?.items ?? [];
+
+ return <div className="auto-backups">
+  <div className="settings-card">
+   <Row
+    title="启用自动定时备份"
+    description="启用后将定期生成工作空间 ZIP 快照，并按保留份数自动轮转清理旧快照。"
+    htmlFor="auto-backup-enabled"
+   >
+    <input
+     id="auto-backup-enabled"
+     type="checkbox"
+     role="switch"
+     disabled={backupsQuery.isPending || saving}
+     checked={enabled}
+     onChange={event => {
+      const next = event.target.checked;
+      setEnabled(next);
+      void persistSettings(next, keepCount);
+     }}
+    />
+   </Row>
+   <Row
+    title="保留份数"
+    description="最多保留最近的 1–30 份自动快照，默认 7 份。"
+    htmlFor="auto-backup-keep-count"
+   >
+    <div className="settings-inline-control">
+     <input
+      id="auto-backup-keep-count"
+      type="number"
+      min={1}
+      max={30}
+      value={keepCount}
+      disabled={backupsQuery.isPending || saving}
+      onChange={event => {
+       setKeepCount(event.target.value);
+       setStatus('');
+       setError('');
+      }}
+     />
+     <button
+      type="button"
+      disabled={backupsQuery.isPending || saving}
+      onClick={() => void persistSettings(enabled, keepCount)}
+     >
+      {saving ? t("正在保存…") : t("保存")}
+     </button>
+    </div>
+   </Row>
+   <Row
+    title="手动快照"
+    description={backupsQuery.data?.backups_dir ? t("快照保存目录：{dir}", { dir: backupsQuery.data.backups_dir }) : '立即生成一份完整工作空间快照。'}
+   >
+    <div className="setting-actions">
+     <button type="button" disabled={running} onClick={() => void runSnapshot()}>
+      {running ? t("正在创建快照…") : t("立即创建快照")}
+     </button>
+     {desktop && (
+      <button type="button" onClick={() => void openBackupsDir()}>
+       {t("打开备份文件夹")}
+      </button>
+     )}
+    </div>
+   </Row>
+   <div className="setting-row backup-history-row">
+    <div className="setting-copy">
+     <span className="setting-title">{t("历史快照")}</span>
+     {backupsQuery.isPending ? (
+      <p>{t("正在读取…")}</p>
+     ) : items.length === 0 ? (
+      <p>{t("暂无自动备份快照。")}</p>
+     ) : (
+      <ul className="backup-snapshot-list" aria-label={t("历史快照列表")}>
+       {items.map(item => (
+        <li key={item.name} className="backup-snapshot-item">
+         <span className="backup-snapshot-name">{item.name}</span>
+         <span className="backup-snapshot-meta">
+          <span>{formatFileSize(item.size)}</span>
+          <time dateTime={new Date(item.created_at).toISOString()}>
+           {new Date(item.created_at).toLocaleString(language)}
+          </time>
+         </span>
+        </li>
+       ))}
+      </ul>
+     )}
+    </div>
+   </div>
+  </div>
+  {backupsQuery.isError && (
+   <p className="settings-error">
+    {t("自动备份信息读取失败。")}
+    <button type="button" onClick={() => void backupsQuery.refetch()}>{t("重试")}</button>
+   </p>
+  )}
+  {status && <p role="status" className="settings-feedback">{t(status)}</p>}
+  {error && <p role="alert" className="settings-error">{translateError(error)}</p>}
+ </div>;
+}
+
+export type DesktopConnection = {
+ mode: 'local' | 'remote';
+ data_dir: string;
+ backups_dir: string;
+ remote_url: string;
+ has_token: boolean;
+};
+
+function DesktopConnectionSettings() {
+ useI18n();
+ const queryClient = useQueryClient();
+ const desktop = getDesktopBridge();
+ const connectionQuery = useQuery({
+  queryKey: ['desktop-connection'],
+  queryFn: () => api<DesktopConnection>('/desktop/connection'),
+ });
+ const [mode, setMode] = useState<'local' | 'remote'>('local');
+ const [remoteUrl, setRemoteUrl] = useState('');
+ const [token, setToken] = useState('');
+ const [clearToken, setClearToken] = useState(false);
+ const [testing, setTesting] = useState(false);
+ const [testStatus, setTestStatus] = useState('');
+ const [testError, setTestError] = useState('');
+ const [saving, setSaving] = useState(false);
+ const [saveStatus, setSaveStatus] = useState('');
+ const [saveError, setSaveError] = useState('');
+
+ useEffect(() => {
+  if (!connectionQuery.data) return;
+  setMode(connectionQuery.data.mode === 'remote' ? 'remote' : 'local');
+  setRemoteUrl(connectionQuery.data.remote_url ?? '');
+  setToken('');
+  setClearToken(false);
+ }, [connectionQuery.data]);
+
+ const data = connectionQuery.data;
+ const hasToken = !!data?.has_token;
+
+ const testConnection = async () => {
+  if (testing) return;
+  const trimmed = remoteUrl.trim();
+  if (!trimmed) {
+   setTestError('请输入远程服务器地址。');
+   return;
+  }
+  setTesting(true);
+  setTestStatus('');
+  setTestError('');
+  try {
+   const payload: Record<string, unknown> = { remote_url: trimmed };
+   if (token.trim()) payload.token = token.trim();
+   const result = await api<{ ok: boolean; version: string }>('/desktop/connection/test', 'POST', payload);
+   setTestStatus(t('连接成功，远程版本：{version}', { version: result.version || 'unknown' }));
+  } catch (e) {
+   setTestError((e as Error).message || '远程连接测试失败，请检查地址与访问密钥。');
+  } finally {
+   setTesting(false);
+  }
+ };
+
+ const saveConnection = async (event: FormEvent) => {
+  event.preventDefault();
+  if (saving) return;
+  setSaveStatus('');
+  setSaveError('');
+  if (mode === 'remote' && !remoteUrl.trim()) {
+   setSaveError('请输入远程服务器地址。');
+   return;
+  }
+  setSaving(true);
+  try {
+   const payload: Record<string, unknown> = { mode };
+   if (mode === 'remote') {
+    payload.remote_url = remoteUrl.trim();
+    if (clearToken) {
+     payload.clear_token = true;
+    } else if (token.trim()) {
+     payload.token = token.trim();
+    }
+   }
+   const saved = await api<DesktopConnection>('/desktop/connection', 'PUT', payload);
+   queryClient.clear();
+   queryClient.setQueryData(['desktop-connection'], saved);
+   void queryClient.invalidateQueries({ queryKey: ['config'] });
+   void queryClient.invalidateQueries({ queryKey: ['desktop-connection'] });
+   setMode(saved.mode === 'remote' ? 'remote' : 'local');
+   setRemoteUrl(saved.remote_url ?? '');
+   setToken('');
+   setClearToken(false);
+   setSaveStatus('连接模式已保存，工作空间数据将重新加载。');
+  } catch (e) {
+   setSaveError((e as Error).message || '操作失败，请检查连接后重试。');
+  } finally {
+   setSaving(false);
+  }
+ };
+
+ const openDataDir = async () => {
+  if (!desktop) return;
+  setSaveError('');
+  try {
+   await desktop.openDir('data');
+  } catch (e) {
+   setSaveError((e as Error).message || '无法打开数据文件夹。');
+  }
+ };
+
+ return <div className="settings-group-stack" id="settings-desktop">
+  {connectionQuery.isError && (
+   <p role="alert" className="settings-error">
+    {t("桌面连接配置读取失败。")}
+    <button type="button" onClick={() => void connectionQuery.refetch()}>{t("重试")}</button>
+   </p>
+  )}
+
+  <form onSubmit={event => void saveConnection(event)} className="settings-group-stack">
+   <div className="settings-block">
+    <h3 className="settings-block-title">{t("运行模式")}</h3>
+    <div className="settings-card">
+     <Row title="连接模式" description="选择使用本机离线数据或连接自部署的远程 Nestory 实例。" htmlFor="desktop-connection-mode">
+      <select
+       id="desktop-connection-mode"
+       value={mode}
+       disabled={connectionQuery.isPending || saving}
+       onChange={event => {
+        setMode(event.target.value === 'remote' ? 'remote' : 'local');
+        setSaveStatus('');
+        setSaveError('');
+        setTestStatus('');
+        setTestError('');
+       }}
+      >
+       <option value="local">{t("本机离线模式")}</option>
+       <option value="remote">{t("远程 Nestory 服务器")}</option>
+      </select>
+     </Row>
+
+     {mode === 'local' && (
+      <Row title="本机数据目录" description="离线模式下所有项目、笔记、附件与备份都保存在本机目录中。">
+       <div className="desktop-dir-control">
+        <code className="settings-path">{data?.data_dir || t("正在读取…")}</code>
+        {desktop && (
+         <button type="button" onClick={() => void openDataDir()}>
+          {t("打开数据文件夹")}
+         </button>
+        )}
+       </div>
+      </Row>
+     )}
+
+     {mode === 'remote' && (
+      <>
+       <Row title="远程服务器地址" description="填写自部署 Nestory 的完整访问地址（如 https://notes.example.com）。" htmlFor="desktop-remote-url">
+        <input
+         id="desktop-remote-url"
+         type="url"
+         value={remoteUrl}
+         disabled={connectionQuery.isPending || saving || testing}
+         placeholder="https://nestory.example.com"
+         onChange={event => {
+          setRemoteUrl(event.target.value);
+          setTestStatus('');
+          setTestError('');
+          setSaveStatus('');
+          setSaveError('');
+         }}
+        />
+       </Row>
+       <Row
+        title="访问密钥"
+        description={hasToken && !clearToken ? '已保存密钥，留空保持不变；输入新密钥可覆盖。' : '如果远程实例启用了访问密钥，请在此填写。'}
+        htmlFor="desktop-remote-token"
+       >
+        <div className="settings-password-field">
+         <input
+          id="desktop-remote-token"
+          type="password"
+          autoComplete="new-password"
+          value={token}
+          disabled={connectionQuery.isPending || saving || testing}
+          placeholder={
+           clearToken
+            ? t("保存后将清空已保存的密钥")
+            : hasToken
+             ? t("已保存密钥")
+             : t("可选，输入远程访问密钥")
+          }
+          onChange={event => {
+           if (clearToken) setClearToken(false);
+           setToken(event.target.value);
+           setTestStatus('');
+           setTestError('');
+           setSaveStatus('');
+           setSaveError('');
+          }}
+         />
+         {hasToken && !clearToken && (
+          <button
+           type="button"
+           disabled={connectionQuery.isPending || saving || testing}
+           onClick={() => {
+            setClearToken(true);
+            setToken('');
+           }}
+          >
+           {t("清除密钥")}
+          </button>
+         )}
+         {hasToken && clearToken && (
+          <button
+           type="button"
+           disabled={connectionQuery.isPending || saving || testing}
+           onClick={() => setClearToken(false)}
+          >
+           {t("取消清除")}
+          </button>
+         )}
+        </div>
+       </Row>
+       <Row title="连通性检查" description="保存前验证远程服务器地址与访问密钥是否可用。">
+        <button
+         type="button"
+         disabled={connectionQuery.isPending || saving || testing || !remoteUrl.trim()}
+         onClick={() => void testConnection()}
+        >
+         {testing ? t("正在测试…") : t("测试连接")}
+        </button>
+       </Row>
+      </>
+     )}
+    </div>
+
+    {testStatus && <p role="status" className="settings-feedback">{testStatus}</p>}
+    {testError && <p role="alert" className="settings-error">{translateError(testError)}</p>}
+
+    <div className="settings-form-actions">
+     <button type="submit" className="primary" disabled={connectionQuery.isPending || saving || testing}>
+      {saving ? t("正在切换…") : t("保存并切换")}
+     </button>
+    </div>
+    {saveStatus && <p role="status" className="settings-feedback">{t(saveStatus)}</p>}
+    {saveError && <p role="alert" className="settings-error">{translateError(saveError)}</p>}
+   </div>
+  </form>
  </div>;
 }
 
@@ -497,7 +948,13 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
  const [notice,setNotice]=useState('');
  const [error,setError]=useState('');
  const preferenceInput=useRef<HTMLInputElement>(null);
- const config=useQuery({queryKey:['config'],queryFn:()=>api<{timezone:string;version:string}>('/config')});
+ const config=useQuery({queryKey:['config'],queryFn:()=>api<{timezone:string;version:string;desktop?:boolean}>('/config')});
+ const isDesktop = config.data?.desktop === true || isDesktopBridgeAvailable();
+ const navSections = baseNavSections.map(sec => ({
+  ...sec,
+  items: sec.items.filter(item => item.id !== 'desktop' || isDesktop),
+ }));
+ const effectiveActive: GroupId = active === 'desktop' && !isDesktop ? 'general' : active;
 
  useEffect(() => {
   if (!onClose) return;
@@ -516,7 +973,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
   }))
   .filter(sec => sec.items.length > 0);
 
- const currentItem = navSections.flatMap(s => s.items).find(i => i.id === active) ?? navSections[0].items[0];
+ const currentItem = navSections.flatMap(s => s.items).find(i => i.id === effectiveActive) ?? navSections[0].items[0];
 
  return <div className="settings-stage">
   <section className="settings-window" aria-label={t("设置")}>
@@ -535,8 +992,8 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         <button
          key={item.id}
          type="button"
-         className={'settings-nav-item' + (active === item.id ? ' active' : '')}
-         aria-current={active === item.id ? 'page' : undefined}
+         className={'settings-nav-item' + (effectiveActive === item.id ? ' active' : '')}
+         aria-current={effectiveActive === item.id ? 'page' : undefined}
          onClick={() => setActive(item.id)}
         >
          <GroupIcon id={item.id} />
@@ -563,13 +1020,13 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
     )}
     <header className="settings-panel-header">
      <h1>{t(currentItem.label)}</h1>
-     <p>{t(groupDescriptions[active])}</p>
+     <p>{t(groupDescriptions[effectiveActive])}</p>
     </header>
 
     {storageError && <p className="settings-error" role="alert">{translateError(storageError)} <button onClick={() => saveSettings(readSettings())}>{t("重试保存")}</button></p>}
 
     <div className="settings-panel-body">
-     {active === 'general' && (
+     {effectiveActive === 'general' && (
       <div className="settings-group-stack">
        <div className="settings-block">
         <h3 className="settings-block-title">{t("基础偏好")}</h3>
@@ -581,7 +1038,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'appearance' && (
+     {effectiveActive === 'appearance' && (
       <div className="settings-group-stack">
        <div className="settings-block">
         <h3 className="settings-block-title">{t("主题与视觉")}</h3>
@@ -600,7 +1057,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'calendar' && (
+     {effectiveActive === 'calendar' && (
       <div className="settings-group-stack">
        <div className="settings-block">
         <h3 className="settings-block-title">{t("日历偏好")}</h3>
@@ -621,7 +1078,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'editor' && (
+     {effectiveActive === 'editor' && (
       <div className="settings-group-stack">
        <div className="settings-block">
         <h3 className="settings-block-title">{t("写作体验")}</h3>
@@ -635,10 +1092,14 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'notifications' && <MailNotifications/>}
+     {effectiveActive === 'notifications' && <MailNotifications/>}
 
-     {active === 'data' && (
+     {effectiveActive === 'data' && (
       <div className="settings-group-stack">
+       <div className="settings-block">
+        <h3 className="settings-block-title">{t("自动定时备份")}</h3>
+        <AutoBackups/>
+       </div>
        <div className="settings-block">
         <h3 className="settings-block-title">{t("工作空间迁移")}</h3>
         <WorkspaceTransfer/>
@@ -672,7 +1133,9 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </div>
      )}
 
-     {active === 'about' && (
+     {effectiveActive === 'desktop' && isDesktop && <DesktopConnectionSettings/>}
+
+     {effectiveActive === 'about' && (
       <div className="settings-group-stack">
        <div className="settings-block">
         <h3 className="settings-block-title">{t("应用信息")}</h3>
