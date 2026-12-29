@@ -37,7 +37,21 @@ APP_BIND=0.0.0.0
 APP_ALLOWED_HOSTS=localhost,127.0.0.1,::1,192.168.1.20
 ```
 
-其他设备使用部署设备的IP和已配置的端口访问。Nestory 当前没有登录功能，仅向受信任的设备开放。
+其他设备使用部署设备的IP和已配置的端口访问。如需对局域网或反向代理后的实例启用访问保护，请配置下方 `APP_ACCESS_TOKEN`。
+
+## 访问密钥（可选）
+
+默认不设置 `APP_ACCESS_TOKEN`，保持免密直接进入工作空间。需要保护自部署实例（或供 Nestory 桌面端远程连接）时，在 `.env` 中设置一个足够强的随机密钥：
+
+```dotenv
+APP_ACCESS_TOKEN=replace-with-a-strong-random-token
+```
+
+修改后运行 `docker compose up -d --no-build` 生效。启用后：
+
+- 除 `/api/v1/healthz`、`/api/v1/readyz`、`/api/v1/auth/*` 外，所有 `/api/v1/*` 接口都需要通过 `Authorization: Bearer <token>` 或有效的 `nestory_session`（`HttpOnly; SameSite=Lax; Path=/api`）Cookie 鉴权。
+- 浏览器访问时会自动展示访问密钥解锁页；验证成功后颁发会话 Cookie。
+- Nestory 桌面端可在「设置 → 桌面连接模式」中填写服务器地址与访问密钥，通过 `Authorization: Bearer` 自动鉴权。
 
 ## 附件大小
 
